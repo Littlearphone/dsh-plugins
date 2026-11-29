@@ -84,6 +84,12 @@ window.__ModuleLoader__.load({
 .dsh-svc-log-title{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:9px;font-weight:500;letter-spacing:.04em;color:var(--dsw-alias-label-tertiary);}
 .dsh-svc-log-body{box-sizing:border-box;margin:0;padding:8px 10px;max-height:240px;overflow:auto;background:transparent;color:var(--dsw-alias-label-primary);font-family:var(--dsh-font-family-code,monospace);font-size:10.5px;line-height:1.6;white-space:pre;tab-size:2;scrollbar-width:thin;}
 .dsh-svc-list{display:flex;flex:1 1 auto;flex-direction:column;gap:4px;min-height:0;padding:2px 12px 12px;overflow-y:auto;}
+/* The list is the scroller, so its rows keep their content height. A column
+   flex box otherwise shrinks them to fit (each row's automatic minimum is 0
+   because .dsh-svc-entry-block clips its overflow), and every card loses its
+   bottom edge instead of the list scrolling — visible as soon as the workspace
+   has more scripts than the sidebar is tall. */
+.dsh-svc-list > *{flex:none;}
 .dsh-svc-row{box-sizing:border-box;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:10px;row-gap:0;padding:10px 12px;border:0;border-radius:0;background:transparent;text-align:left;}
 .dsh-svc-row-text{display:flex;flex:1 1 auto;flex-direction:column;gap:3px;min-width:0;}
 .dsh-svc-name-line{display:flex;align-items:center;gap:6px;min-width:0;}
@@ -113,6 +119,9 @@ window.__ModuleLoader__.load({
 .dsh-svc-card-head{flex:none;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:14px 12px 10px;}
 /* Only this scrolls. A form taller than the sidebar must not push Save off screen. */
 .dsh-svc-card-body{display:flex;flex:1 1 auto;flex-direction:column;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;}
+/* The card scrolls; a short window must not compress a section until the
+   card's own overflow:hidden cuts it. */
+.dsh-svc-card-body > *{flex:none;}
 .dsh-svc-card-titles{display:flex;flex-direction:column;gap:3px;min-width:0;}
 .dsh-svc-card-eyebrow{font-size:11px;line-height:1.3;letter-spacing:.06em;text-transform:uppercase;color:var(--dsw-alias-label-secondary,#8a8f98);}
 .dsh-svc-card-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;line-height:1.2;font-weight:500;letter-spacing:-.01em;color:var(--dsw-alias-label-primary,#f7f8f8);font-family:var(--dsh-font-family-code,ui-monospace,SFMono-Regular,Menlo,monospace);}
@@ -185,6 +194,9 @@ select.dsh-svc-input:disabled{opacity:.55;}
 .dsh-svc-menu{position:fixed;z-index:80;pointer-events:auto;box-sizing:border-box;width:300px;max-height:min(60vh,420px);display:flex;flex-direction:column;gap:2px;padding:4px;border:.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-base);box-shadow:0 10px 28px rgba(0,0,0,.14);}
 .dsh-svc-menu-head{display:flex;flex:none;align-items:center;justify-content:space-between;gap:8px;padding:4px 7px 2px;font-size:11px;font-weight:500;color:var(--dsw-alias-label-secondary);}
 .dsh-svc-menu-list{display:flex;flex-direction:column;gap:1px;min-height:0;padding:2px 0;overflow-y:auto;}
+/* Same reason as the panel list: the dropdown list scrolls, its rows do not
+   shrink, or a full menu clips the bottom of every row instead of scrolling. */
+.dsh-svc-menu-list > *{flex:none;}
 .dsh-svc-item{box-sizing:border-box;display:flex;align-items:center;gap:8px;width:100%;padding:4px 7px;border:0;border-radius:var(--dsw-radius-md);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;}
 .dsh-svc-item:hover{background:var(--dsw-alias-bg-layer-2);}
 .dsh-svc-item:focus-visible{outline:1px solid var(--dsw-alias-state-business-primary);outline-offset:-1px;}
