@@ -11,7 +11,7 @@ window.__ModuleLoader__.load({
     function createActions(d) {
       const {
         t, store, emit, setOpen, postJson, stopService, restartService, UI_ROUTE, START_ROUTE, PIN_ROUTE, PACKAGE, KIND,
-        sortScripts, RuntimeBadge,
+        RuntimeBadge, nodePathOf,
       } = d;
 
         /** Pin or unpin one script; the pinned area floats by recent use only. */
@@ -33,6 +33,11 @@ window.__ModuleLoader__.load({
          * Clicking a script starts it as a Host-owned process. An npm-kind script
          * goes through the package manager in its own directory — that is what
          * puts `node_modules/.bin` on PATH — while a Go program runs as written.
+         *
+         * `dir` is the row's identity (the module it belongs to), `cwd` the
+         * directory the command resolves against. They differ once a tree node is
+         * a Go module or a Maven module: the command carries `./tools/x` or
+         * `-f sub/pom.xml`, so it still runs from the workspace root.
          */
         async function launch(script, groupDir, groupKind) {
           store.notice = '';
@@ -43,7 +48,8 @@ window.__ModuleLoader__.load({
               name: script.name,
               command: script.command,
               source: script.command,
-              dir: groupDir ?? '',
+              dir: typeof script.dir === 'string' ? script.dir : groupDir ?? '',
+              cwd: groupDir ?? '',
               kind: groupKind ?? 'npm',
             });
             store.busy = false;
@@ -65,24 +71,53 @@ window.__ModuleLoader__.load({
 
 
         /**
-         * One section per package. The heading is always shown — it is the only
-         * thing that says which package a script belongs to — and it is sticky
-         * and collapsible, because a workspace with many scripts otherwise
-         * scrolls past its own labels.
+         * One tool section heading. A section is the outer axis of the list: npm
+         * scripts, Go programs, Maven targets… different kinds of command never
+         * share one list, which is what keeps a Go `run` from sitting between two
+         * npm scripts. The inner axis (the module tree) follows underneath.
          */
-        function groupHeading(group, compact, collapsed, toggle) {
-          const label = group.name === '' ? t('group.root') : group.name;
-          const open = !collapsed.has(group.id);
+        function sectionHeading(section, compact) {
+          return h(
+            'div',
+            {
+              key: 'section-' + section.kind,
+              className: 'dsh-svc-tool' + (compact ? ' is-compact' : ''),
+              'data-svc-section': section.kind,
+            },
+            // The badge is the tool's own mark: the section says which tool the
+            // rows below belong to before you read a single command.
+            RuntimeBadge({ category: section.kind }, 'badge'),
+            h('span', { className: 'dsh-svc-tool-name' }, section.name),
+            h('span', { className: 'dsh-svc-count' }, String(section.count)),
+          );
+        }
+
+        /**
+         * One module node inside a section. A heading is a directory: indented by
+         * depth, carrying the module name when it differs from the folder (a Maven
+         * module is looked up by artifactId), and how many rows its whole subtree
+         * has. Nodes are collapsed by default; the section itself is always open.
+         */
+        function nodeHeading(node, options) {
+          const { compact, open, toggle } = options;
+          const indent = Math.max(0, node.depth - 1) * 12;
+          const modules = [...node.modules];
           return h(
             'button',
             {
-              key: 'group-' + group.id,
+              key: 'node-' + node.id,
               type: 'button',
               className:
-                'dsh-svc-group' + (compact ? ' is-compact' : '') + (open ? ' is-open' : ''),
-              title: group.dir === '' ? label : group.dir,
+                'dsh-svc-group' +
+                (compact ? ' is-compact' : '') +
+                (open ? ' is-open' : '') +
+                (node.depth > 1 ? ' is-nested' : ''),
+              style: indent === 0 ? undefined : { paddingLeft: (compact ? 7 : 12) + indent },
+              title: node.path,
               'aria-expanded': open ? 'true' : 'false',
-              onClick: () => toggle(group.id),
+              'data-svc-node': node.id,
+              'data-svc-depth': node.depth,
+              onClick: () => toggle(node.id),
             },
             h(
               'svg',
@@ -95,10 +130,12 @@ window.__ModuleLoader__.load({
                 strokeLinejoin: 'round',
               }),
             ),
-            h('span', { className: 'dsh-svc-group-name' }, label),
-            group.kind === 'go' ? h('span', { className: 'dsh-svc-kind' }, 'go') : null,
-            group.dir === '' ? null : h('span', { className: 'dsh-svc-group-dir' }, group.dir),
-            h('span', { className: 'dsh-svc-count' }, String(group.scripts.length)),
+            h('span', { className: 'dsh-svc-group-name' }, node.name),
+            // The artifact / module name, when it differs from the folder.
+            modules.length === 0 || modules[0] === node.name
+              ? null
+              : h('span', { key: 'module', className: 'dsh-svc-group-module' }, modules[0]),
+            h('span', { className: 'dsh-svc-count' }, String(node.count)),
           );
         }
 
@@ -201,15 +238,17 @@ window.__ModuleLoader__.load({
         }
 
         /**
-         * Rows of the dropdown. The row text is inert: a running service exposes
-         * restart and stop here (each with the same two-step confirm as the
-         * panel), while an idle one exposes start — so the common action needs no
-         * detour through the panel, and a stray click cannot start anything.
+         * Rows of the dropdown: the same sections-and-modules list as the panel.
+         * The row text is inert: a running service exposes restart and stop here
+         * (each with the same two-step confirm as the panel), while an idle one
+         * exposes start — so the common action needs no detour through the panel,
+         * and a stray click cannot start anything.
          */
         function menuItems(
-          groups,
-          collapsed,
+          sections,
+          expanded,
           toggle,
+          query,
           runningByCommand,
           stopService,
           restartService,
@@ -218,90 +257,107 @@ window.__ModuleLoader__.load({
           disarm,
         ) {
           const nodes = [];
-          groups.forEach((group, groupIndex) => {
-            nodes.push(groupHeading(group, true, collapsed, toggle));
-            if (collapsed.has(group.id)) return;
-            sortScripts(group.scripts).forEach((script, index) => {
-              const service = runningByCommand.get(script.command);
-              const running = service !== undefined && service.state === 'running';
-              const runningId = running ? service.id : undefined;
-              nodes.push(
+          const searching = String(query ?? '').trim() !== '';
+          let seq = 0;
+          const emitRow = (row, depth) => {
+            const { group, script } = row;
+            seq += 1;
+            const service = runningByCommand.get(
+              String(script.command) + '\u0000' + String(script.dir ?? ''),
+            );
+            const running = service !== undefined && service.state === 'running';
+            const runningId = running ? service.id : undefined;
+            nodes.push(
+              h(
+                'div',
+                {
+                  key: 'item-' + seq,
+                  className: 'dsh-svc-item' + (running ? ' is-running' : ''),
+                  style: depth === 0 ? undefined : { paddingLeft: 7 + depth * 12 },
+                  title: script.command,
+                },
+                RuntimeBadge(script, 'badge'),
                 h(
-                  'div',
-                  {
-                    key: 'item-' + groupIndex + '-' + index,
-                    className: 'dsh-svc-item' + (running ? ' is-running' : ''),
-                    title: script.command,
-                  },
-                  RuntimeBadge(script, 'badge'),
+                  'span',
+                  { className: 'dsh-svc-item-text', key: 'text' },
+                  // The chip rides the title line: as a row-level flex item it
+                  // would eat width the command needs for its path.
                   h(
                     'span',
-                    { className: 'dsh-svc-item-text', key: 'text' },
-                    // The chip rides the title line: as a row-level flex item it
-                    // would eat width the command needs for its path.
-                    h(
-                      'span',
-                      { className: 'dsh-svc-item-line' },
-                      h('span', { className: 'dsh-svc-item-name' }, script.name),
-                      serviceChip(service),
-                    ),
-                    h('span', { className: 'dsh-svc-item-command' }, script.command),
+                    { className: 'dsh-svc-item-line' },
+                    h('span', { className: 'dsh-svc-item-name' }, script.name),
+                    serviceChip(service),
                   ),
-                  h(
-                    'span',
-                    { className: 'dsh-svc-actions', key: 'actions' },
-                    running
-                      ? [
-                          armedActionButton({
-                            key: 'restart',
-                            kind: 'restart',
-                            armed,
-                            armKey: 'restart:' + runningId,
-                            idle: t('run.restart'),
-                            confirm: t('run.confirmRestart'),
-                            onArm: arm,
-                            onConfirm: () => {
-                              disarm();
-                              void restartService(runningId);
-                            },
-                          }),
-                          armedActionButton({
-                            key: 'stop',
-                            kind: 'stop',
-                            armed,
-                            armKey: 'stop:' + runningId,
-                            idle: t('run.stop'),
-                            confirm: t('run.confirmStop'),
-                            onArm: arm,
-                            onConfirm: () => {
-                              disarm();
-                              void stopService(runningId);
-                            },
-                          }),
-                        ]
-                      : h(
-                          'button',
-                          {
-                            key: 'start',
-                            type: 'button',
-                            className: 'dsh-svc-icon is-start',
-                            title: t('run.start'),
-                            'aria-label': t('run.start'),
-                            onClick: () => {
-                              void launch(script, group.dir, group.kind);
-                            },
-                          },
-                          h(
-                            'svg',
-                            { viewBox: '0 0 16 16', 'aria-hidden': true },
-                            h('path', { d: 'M5.5 3.5 12 8l-6.5 4.5z', fill: 'currentColor' }),
-                          ),
-                        ),
-                  ),
+                  h('span', { className: 'dsh-svc-item-command' }, script.command),
                 ),
-              );
-            });
-          });
+                h(
+                  'span',
+                  { className: 'dsh-svc-actions', key: 'actions' },
+                  running
+                    ? [
+                        armedActionButton({
+                          key: 'restart',
+                          kind: 'restart',
+                          armed,
+                          armKey: 'restart:' + runningId,
+                          idle: t('run.restart'),
+                          confirm: t('run.confirmRestart'),
+                          onArm: arm,
+                          onConfirm: () => {
+                            disarm();
+                            void restartService(runningId);
+                          },
+                        }),
+                        armedActionButton({
+                          key: 'stop',
+                          kind: 'stop',
+                          armed,
+                          armKey: 'stop:' + runningId,
+                          idle: t('run.stop'),
+                          confirm: t('run.confirmStop'),
+                          onArm: arm,
+                          onConfirm: () => {
+                            disarm();
+                            void stopService(runningId);
+                          },
+                        }),
+                      ]
+                    : h(
+                        'button',
+                        {
+                          key: 'start',
+                          type: 'button',
+                          className: 'dsh-svc-icon is-start',
+                          title: t('run.start'),
+                          'aria-label': t('run.start'),
+                          onClick: () => {
+                            void launch(script, group.dir, group.kind);
+                          },
+                        },
+                        h(
+                          'svg',
+                          { viewBox: '0 0 16 16', 'aria-hidden': true },
+                          h('path', { d: 'M5.5 3.5 12 8l-6.5 4.5z', fill: 'currentColor' }),
+                        ),
+                      ),
+                ),
+              ),
+            );
+          };
+          const walk = (section, node) => {
+            const open = searching || expanded.has(node.id);
+            nodes.push(nodeHeading(node, { compact: true, open, toggle }));
+            if (!open) return;
+            for (const row of node.rows) emitRow(row, node.depth);
+            for (const child of node.children) walk(section, child);
+          };
+          for (const section of sections) {
+            nodes.push(sectionHeading(section, true));
+            // The section's own rows (workspace-root scripts, the root pom's
+            // lifecycle) come before the first module node.
+            for (const row of section.root.rows) emitRow(row, 0);
+            for (const child of section.root.children) walk(section, child);
+          }
           return nodes;
         }
 
@@ -339,11 +395,11 @@ window.__ModuleLoader__.load({
 
         /**
          * Consume the one-shot focus request left by a toast: clear the filter,
-         * expand the target group if it was collapsed, scroll the row into view
-         * and flash it for a moment. The panel may mount after the request, so
-         * the request stays in the store until the script list is ready.
+         * open every tree node that contains the target, scroll the row into
+         * view and flash it for a moment. The panel may mount after the request,
+         * so the request stays in the store until the script list is ready.
          */
-        function useServiceFocus(state, collapsed, toggleGroup, setQuery, query) {
+        function useServiceFocus(state, expanded, expandNodes, setQuery, query) {
           const [flashKey, setFlashKey] = React.useState('');
           const focusAt = store.focus === null || store.focus === undefined ? 0 : store.focus.at;
           React.useEffect(() => {
@@ -353,9 +409,29 @@ window.__ModuleLoader__.load({
             store.focus = null;
             setQuery('');
             if (typeof target.key === 'string' && target.key !== '') setFlashKey(target.key);
-            const group = state.groups.find((entry) => entry.dir === String(target.dir ?? ''));
-            if (group !== undefined && collapsed.has(group.id)) toggleGroup(group.id);
-          }, [focusAt, state.phase, state.groups, collapsed, toggleGroup, setQuery]);
+            const dir = String(target.dir ?? '');
+            // A toast names a row by (name, module directory). Every section that
+            // contains it, and every node on that path, has to be open before the
+            // row exists in the DOM — so the kind comes from the matching rows.
+            const kinds = new Set();
+            for (const group of state.groups) {
+              for (const script of group.scripts) {
+                if (
+                  String(script.dir ?? group.dir ?? '') === dir &&
+                  String(script.name) === String(target.name ?? '')
+                ) {
+                  kinds.add(group.kind);
+                }
+              }
+            }
+            const need = [];
+            for (const kind of kinds) {
+              for (const id of nodePathOf(dir, kind)) {
+                if (!expanded.has(id)) need.push(id);
+              }
+            }
+            if (need.length > 0) expandNodes(need);
+          }, [focusAt, state.phase, state.groups, expanded, expandNodes, setQuery]);
           React.useEffect(() => {
             if (flashKey === '') return undefined;
             const node = [...document.querySelectorAll('.dsh-svc-row')].find(
@@ -364,7 +440,7 @@ window.__ModuleLoader__.load({
             if (node !== undefined) node.scrollIntoView({ block: 'center', behavior: 'smooth' });
             const timer = setTimeout(() => setFlashKey(''), 2800);
             return () => clearTimeout(timer);
-          }, [flashKey, collapsed, state.phase, query]);
+          }, [flashKey, expanded, state.phase, query]);
           return flashKey;
         }
 
@@ -382,43 +458,63 @@ window.__ModuleLoader__.load({
           return [armed, arm, disarm];
         }
 
-        /** Collapsed group ids; a group stays collapsed across refreshes. */
         /**
-         * Collapsed group ids. The set is seeded from the workspace document and
-         * written back on change, so the panel opens the way it was left — with a
-         * dozen groups that is the difference between a list and a wall.
+         * Open tree nodes. The tree is collapsed by default — that is what keeps
+         * a ten-module Maven build from being a wall of identical rows — and the
+         * document remembers which modules the reader opened, so the panel comes
+         * back the way it was left. `expandNodes` opens a whole path without
+         * toggling anything that is already open (a toast's "open" needs that).
          */
-        function useCollapsedGroups(sessionId, initial) {
-          const [collapsed, setCollapsed] = React.useState(() => new Set(initial ?? []));
-          const seeded = React.useRef(false);
+        function useExpandedNodes(sessionId, initial) {
+          const [expanded, setExpanded] = React.useState(() => new Set(initial ?? []));
+          // The Host's list arrives after the first paint, so the initial set is
+          // re-seeded whenever it changes. Toggling never touches `initial`, so a
+          // local click cannot be undone by this effect.
           React.useEffect(() => {
-            if (seeded.current || !Array.isArray(initial)) return;
-            seeded.current = true;
-            setCollapsed(new Set(initial));
+            if (!Array.isArray(initial)) return;
+            setExpanded(new Set(initial));
           }, [initial]);
-          const toggle = React.useCallback(
-            (id) => {
-              setCollapsed((current) => {
-                const next = new Set(current);
-                if (next.has(id)) next.delete(id);
-                else next.add(id);
-                if (sessionId !== undefined && sessionId !== null) {
-                  void fetch(UI_ROUTE + encodeURIComponent(String(sessionId)), {
-                    method: 'PUT',
-                    headers: { 'content-type': 'application/json' },
-                    body: JSON.stringify({ collapsed: [...next] }),
-                  }).catch(() => {});
-                }
-                return next;
-              });
+          const persist = React.useCallback(
+            (next) => {
+              if (sessionId === undefined || sessionId === null) return;
+              void fetch(UI_ROUTE + encodeURIComponent(String(sessionId)), {
+                method: 'PUT',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ expanded: [...next] }),
+              }).catch(() => {});
             },
             [sessionId],
           );
-          return [collapsed, toggle];
+          const toggle = React.useCallback(
+            (id) => {
+              setExpanded((current) => {
+                const next = new Set(current);
+                if (next.has(id)) next.delete(id);
+                else next.add(id);
+                persist(next);
+                return next;
+              });
+            },
+            [persist],
+          );
+          const expandNodes = React.useCallback(
+            (ids) => {
+              setExpanded((current) => {
+                const missing = ids.filter((id) => !current.has(id));
+                if (missing.length === 0) return current;
+                const next = new Set(current);
+                for (const id of missing) next.add(id);
+                persist(next);
+                return next;
+              });
+            },
+            [persist],
+          );
+          return [expanded, toggle, expandNodes];
         }
 
 
-      return { togglePin, launch, groupHeading, menuItems, serviceChip, stateLabel, armedActionButton, useArmedAction, useRestarting, useServiceFocus, useCollapsedGroups };
+      return { togglePin, launch, sectionHeading, nodeHeading, menuItems, serviceChip, stateLabel, armedActionButton, useArmedAction, useRestarting, useServiceFocus, useExpandedNodes };
     }
 
     return { createActions };

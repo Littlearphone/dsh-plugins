@@ -9,7 +9,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement;
 
     function createPanel(d) {
-      const { BUILD, t, useLocaleRevision, CSS, store, emit, useServices, useStoreRevision, useScripts, UI_ROUTE, RuntimeBadge, sortScripts, ConfigEditor, OutputView, BRAND_ICONS, launch, togglePin, postJson, stopService, restartService, groupHeading, serviceChip, stateLabel, armedActionButton, useArmedAction, useRestarting, useServiceFocus, useCollapsedGroups } = d;
+      const { BUILD, t, useLocaleRevision, CSS, store, emit, useServices, useStoreRevision, useScripts, UI_ROUTE, RuntimeBadge, buildSections, ConfigEditor, OutputView, BRAND_ICONS, launch, togglePin, postJson, stopService, restartService, sectionHeading, nodeHeading, serviceChip, stateLabel, armedActionButton, useArmedAction, useRestarting, useServiceFocus, useExpandedNodes } = d;
 
         /**
          * A drawer that throws must not take the list down with it: a blank panel
@@ -49,11 +49,11 @@ window.__ModuleLoader__.load({
           useStoreRevision();
           const sessionId = props?.sessionId ?? store.sessionId;
           const [state, load] = useScripts(sessionId);
-          const [collapsed, toggleGroup] = useCollapsedGroups(sessionId, state.collapsed);
+          const [expandedNodes, toggleNode, expandNodes] = useExpandedNodes(sessionId, state.expanded);
           const services = useServices(sessionId);
           const [query, setQuery] = React.useState('');
           // A toast's "open" action leaves one focus request for this panel.
-          const flashKey = useServiceFocus(state, collapsed, toggleGroup, setQuery, query);
+          const flashKey = useServiceFocus(state, expandedNodes, expandNodes, setQuery, query);
           // rowKey -> 'starting' | 'stopping', cleared when the service reaches the
           // expected state, so the button shows the work it is doing.
           const [pending, setPending] = React.useState({});
@@ -66,7 +66,7 @@ window.__ModuleLoader__.load({
           // icon filled while nothing ever moved to the top.
           const pinStateOf = (group, script) => {
             const pinKey =
-              String(group.dir ?? '') + '\u0000' + String(script.original ?? script.name);
+              String(script.dir ?? group.dir ?? '') + '\u0000' + String(script.original ?? script.name);
             return pinOverride[pinKey] === undefined
               ? script.pinned === true
               : pinOverride[pinKey];
@@ -118,14 +118,17 @@ window.__ModuleLoader__.load({
             if (changed) setPending(next);
           }, [services]);
 
-          const rowFor = (group, script, index, showPath, instance) => {
-            const key = String(script.command) + '\u0000' + String(group.dir ?? '');
+          const rowFor = (group, script, index, showPath, instance, indent = 0) => {
+            // A row's identity is its own directory, not the group's: two Maven
+            // modules both offer `package`, and a Go program is one module's row.
+            const rowDir = String(script.dir ?? group.dir ?? '');
+            const key = String(script.command) + '\u0000' + rowDir;
             // Two rows can show the same script (pinned area plus its group); the
             // drawer key carries the row instance so only the clicked one opens.
             const rowKey = String(instance ?? 'group') + '|' + key;
             const service = latest.get(key);
             const open = openKey === rowKey;
-            const pinKey = String(group.dir ?? '') + '\u0000' + String(script.original ?? script.name);
+            const pinKey = rowDir + '\u0000' + String(script.original ?? script.name);
             const pinned = pinStateOf(group, script);
             const phase = pending[key] ?? '';
             const running = service?.state === 'running';
@@ -236,6 +239,9 @@ window.__ModuleLoader__.load({
                   (script.overridden === true ? ' is-overridden' : '') +
                   (flashKey === key ? ' is-focus' : '') +
                   (editKey === rowKey ? ' is-open' : ''),
+                // Nested rows step in with their node, so a module's rows read as
+                // belonging to it rather than as siblings of the whole workspace.
+                style: indent === 0 ? undefined : { marginLeft: indent },
               },
               h(
                 'div',
@@ -269,8 +275,8 @@ window.__ModuleLoader__.load({
                     showPath === true
                       ? h(
                           'span',
-                          { className: 'dsh-svc-origin', key: 'origin', title: group.name },
-                          group.name,
+                          { className: 'dsh-svc-origin', key: 'origin', title: rowDir === '' ? group.name : rowDir },
+                          rowDir === '' ? group.name : rowDir,
                         )
                       : null,
                   ),
@@ -293,7 +299,7 @@ window.__ModuleLoader__.load({
                           onChange: (event) => {
                             const value = event.target.value;
                             void postJson(UI_ROUTE + encodeURIComponent(String(sessionId)), {
-                              dir: group.dir ?? '',
+                              dir: rowDir,
                               script: script.original ?? script.name,
                               configId: value,
                             })
@@ -324,7 +330,7 @@ window.__ModuleLoader__.load({
                         setPinOverride((current) => ({ ...current, [pinKey]: next }));
                         void togglePin(
                           sessionId,
-                          group.dir,
+                          rowDir,
                           script.original ?? script.name,
                           next,
                         ).catch(() =>
@@ -396,7 +402,7 @@ window.__ModuleLoader__.load({
                     h(ConfigEditor, {
                       sessionId,
                       script,
-                      dir: group.dir ?? '',
+                      dir: rowDir,
                       jdkInfo: state.jdk,
                       labels: {
                         title: t('edit.title'),
@@ -450,10 +456,10 @@ window.__ModuleLoader__.load({
           } else if (state.phase === 'empty') {
             sections.push(h('div', { className: 'dsh-svc-empty', key: 'empty' }, t('panel.empty')));
           } else {
-            // Pinned rows leave their group and form one flat area on top, so a
-            // shortcut is never buried inside a collapsed group. Order inside it
-            // is by last start (the only place recency is allowed to reorder);
-            // groups keep a fixed order, which is what makes them findable.
+            // Pinned rows form one flat area on top, so a shortcut is never
+            // buried inside a collapsed module. Order inside it is by last start
+            // (the only place recency is allowed to reorder); the tree keeps a
+            // fixed order, which is what makes modules findable.
             const pinned = [];
             for (const group of state.groups) {
               for (const script of group.scripts) {
@@ -478,24 +484,48 @@ window.__ModuleLoader__.load({
                 sections.push(rowFor(entry.group, entry.script, 'pin-' + index, true, 'pin'));
               });
             }
+
+            // The list has two axes: a section per tool (npm / Go / Maven / …) and,
+            // inside each, a module tree (rows hang under the directory that owns
+            // them, and directories nest). The filter rebuilds both from the
+            // matching rows only, so untouched modules and empty sections vanish.
             const needle = query.trim().toLowerCase();
             const matches = (script) =>
               needle === '' ||
               String(script.name).toLowerCase().includes(needle) ||
               String(script.command).toLowerCase().includes(needle);
-            state.groups.forEach((group, groupIndex) => {
-              // Pinned scripts stay in their group: the top area is a shortcut,
-              // not a move, and a row that vanishes reads as a bug.
-              const rest = sortScripts(group.scripts).filter((script) => matches(script));
-              if (rest.length === 0) return;
-              sections.push(groupHeading(group, false, collapsed, toggleGroup));
-              // While searching, a collapsed group must not hide its matches.
-              if (needle === '' && collapsed.has(group.id)) return;
-              rest.forEach((script, index) => {
-                sections.push(rowFor(group, script, groupIndex + '-' + index, false, 'group'));
+            const visibleGroups = state.groups
+              .map((group) => ({ ...group, scripts: group.scripts.filter(matches) }))
+              .filter((group) => group.scripts.length > 0);
+            const toolSections = buildSections(visibleGroups);
+            const walk = (node) => {
+              const open = needle !== '' || expandedNodes.has(node.id);
+              sections.push(nodeHeading(node, { compact: false, open, toggle: toggleNode }));
+              if (!open) return;
+              node.rows.forEach((row, index) => {
+                sections.push(
+                  rowFor(
+                    row.group,
+                    row.script,
+                    node.id + '-' + index,
+                    false,
+                    'group',
+                    node.depth * 12,
+                  ),
+                );
               });
-            });
-            if (needle !== '' && sections.length === 0) {
+              for (const child of node.children) walk(child);
+            };
+            for (const section of toolSections) {
+              sections.push(sectionHeading(section, false));
+              // The section's own rows (workspace-root scripts, the root pom's
+              // lifecycle) come before the first module node.
+              section.root.rows.forEach((row, index) => {
+                sections.push(rowFor(row.group, row.script, section.kind + '-' + index, false, 'group', 0));
+              });
+              for (const child of section.root.children) walk(child);
+            }
+            if (needle !== '' && toolSections.length === 0 && pinned.length === 0) {
               sections.push(h('div', { className: 'dsh-svc-empty', key: 'no-match' }, t('menu.noMatch')));
             }
           }

@@ -25,13 +25,22 @@ window.__ModuleLoader__.load({
 .dsh-svc-group{position:sticky;top:-2px;z-index:2;box-sizing:border-box;display:flex;flex:none;align-items:center;gap:5px;margin:0 -12px;padding:6px 12px;border:0;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;line-height:1.3;text-align:left;cursor:pointer;}
 .dsh-svc-group:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2);}
 .dsh-svc-group.is-compact{margin:0;padding:4px 7px;border-bottom:0;border-radius:var(--dsw-radius-sm);}
+/* A tool section is the outer axis of the list: which tool the rows belong to.
+   Inside it the module tree nests, so the two relationships stay separate. */
+.dsh-svc-tool{display:flex;flex:none;align-items:center;gap:6px;margin-top:4px;padding:12px 12px 2px;border-top:1px solid var(--dsw-alias-border-l1);font-size:10px;line-height:1.3;letter-spacing:.06em;text-transform:uppercase;color:var(--dsw-alias-label-tertiary);}
+.dsh-svc-tool.is-compact{margin-top:2px;padding:6px 7px 2px;}
+.dsh-svc-tool-name{font-weight:600;}
+.dsh-svc-tool .dsh-svc-badge{width:16px;height:16px;border-radius:4px;}
+.dsh-svc-tool .dsh-svc-badge svg{width:10px;height:10px;}
+.dsh-svc-tool .dsh-svc-count{margin-left:auto;padding:0;background:transparent;font-size:10px;letter-spacing:0;text-transform:none;font-variant-numeric:tabular-nums;opacity:.8;}
+.dsh-svc-group.is-nested{position:static;margin:0;padding-top:4px;padding-bottom:4px;border-bottom:0;border-radius:var(--dsw-radius-sm);}
+.dsh-svc-group-module{min-width:0;font-size:10px;line-height:1.3;font-family:var(--dsh-font-family-code,monospace);opacity:.75;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .dsh-svc-group.is-compact:hover{background:var(--dsw-alias-interactive-bg-hover);}
 .dsh-svc-chevron{flex:none;width:10px;height:10px;transition:transform .15s ease;}
 .dsh-svc-group.is-open .dsh-svc-chevron{transform:rotate(90deg);}
 .dsh-svc-search{flex:none;display:flex;align-items:center;padding:2px 4px 4px;}
 .dsh-svc-search input{box-sizing:border-box;width:100%;height:26px;padding:0 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;outline:none;}
 .dsh-svc-search input:focus{border-color:var(--dsw-alias-state-business-primary);outline:none;}
-.dsh-svc-kind{flex:none;padding:0 5px;border-radius:999px;background:var(--dsw-alias-bg-layer-2);font-size:9px;line-height:1.7;text-transform:uppercase;letter-spacing:.04em;}
 .dsh-svc-group-name{min-width:0;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .dsh-svc-group-dir{min-width:0;font-size:10px;font-family:var(--dsh-font-family-code,monospace);opacity:.7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .dsh-svc-count{margin-left:auto;flex:none;padding:0 5px;border-radius:999px;background:var(--dsw-alias-bg-layer-2);font-size:10px;font-variant-numeric:tabular-nums;}

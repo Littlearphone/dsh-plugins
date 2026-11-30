@@ -4,7 +4,15 @@
  * (pnpm/npm/yarn layout) when the directory declares one — and run them.
  *
  *   GET /services/list/<sessionId>
- *     → { dir, hasManifest, groups: [{ id, name, dir, scripts: [{ name, command }] }] }
+ *     → { dir, hasManifest, expanded: [treeNodeId],
+ *         groups: [{ id, kind, name, dir,
+ *                    scripts: [{ name, command, dir, module }] }],
+ *         jdk, warnings, workspacePatterns, skippedPatterns }
+ *
+ * `groups` is the flat discovery result; each script's own `dir` is the module
+ * (Go module, Maven pom, Gradle build) that owns it, and the browser turns that
+ * into the project tree. The group's `dir` stays the directory the command runs
+ * in, which for a Go/Maven row is the workspace root.
  *
  * The Session is resolved through the Host's own `sessions` store and its
  * effective directory through `workingDirectory`, which is the same pair the

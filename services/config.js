@@ -64,21 +64,24 @@ export async function readDoc(root) {
     parsed?.ui !== null && typeof parsed?.ui === 'object' && typeof parsed.ui.recent === 'object'
       ? parsed.ui.recent
       : {};
-  const collapsed = Array.isArray(parsed?.ui?.collapsed)
-    ? parsed.ui.collapsed.filter((id) => typeof id === 'string')
+  // Which tree nodes the reader opened. The tree is collapsed by default, so an
+  // absent list means "nothing opened yet", not "everything closed forever";
+  // older documents stored the opposite (`collapsed`) and that field is ignored.
+  const expanded = Array.isArray(parsed?.ui?.expanded)
+    ? parsed.ui.expanded.filter((id) => typeof id === 'string')
     : [];
-  return { configs, pinned, recent, collapsed, selected };
+  return { configs, pinned, recent, expanded, selected };
 }
 
 export async function writeDoc(root, doc) {
   const folder = join(root, CONFIG_DIR);
   await mkdir(folder, { recursive: true });
   const body = {
-    version: 3,
+    version: 4,
     configs: doc.configs ?? [],
     pinned: doc.pinned ?? [],
     selected: doc.selected ?? {},
-    ui: { recent: doc.recent ?? {}, collapsed: doc.collapsed ?? [] },
+    ui: { recent: doc.recent ?? {}, expanded: doc.expanded ?? [] },
   };
   await writeFile(join(folder, CONFIG_FILE), JSON.stringify(body, null, 2) + '\n', 'utf8');
 }

@@ -6,6 +6,14 @@
  *
  * Discovery is the Host half's job (`GET /services/list/<sessionId>`); this half
  * only renders what it returns and hands a chosen command to the composer.
+ * Both surfaces keep two axes: a **section per kind of command** (npm scripts,
+ * Go programs, Maven/Gradle targets, Java mains never share one list) and,
+ * inside each section, a **module tree** — every row hangs under the directory
+ * that owns it, and those directories nest the way they do on disk. A Maven
+ * multi-module build is one node per module (collapsed by default), not fifty
+ * identical flat rows; a submodule's Go program sits under that module in the
+ * Go section, never between two npm scripts. Section headings carry the tool's
+ * mark and the row count, module headings the artifact name and subtree count.
  * Lifecycle calls (`start`, `stop`, `restart`) go to the Host, which owns the
  * process and the launch descriptor a restart needs. Stop and restart are both
  * two-step: one click arms, the second confirms. Finished runs surface through
@@ -22,7 +30,7 @@ window.__ModuleLoader__.load({
     const NS = 'services';
     const ROUTE = '/services/list/';
     /** Shown on the refresh control so a stale page is recognisable at a glance. */
-    const BUILD = 'services 0.1.30';
+    const BUILD = 'services 0.2.0';
 
     const ZH = {
       'tab.title': '服务管理',

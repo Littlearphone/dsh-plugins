@@ -1,16 +1,17 @@
 # 服务管理（启动脚本与进程）
 
-把当前会话工作区的 `package.json` 脚本列出来，两个入口：
+把当前会话工作区的启动脚本列成**分区 + 模块树**，两个入口：
 
-- **右侧栏标签页「服务管理」**：完整列表，显示工作目录和每条脚本的命令；
-- **会话头部图标按钮**：点击弹出下拉，同样的列表，点一项即可把命令发到对话里执行。
+- **右侧栏标签页「服务管理」**：完整列表，先按命令类型分区，分区内按目录层级展开；
+- **会话头部图标按钮**：点击弹出下拉，同一套分区与层级，点一项即可在 Host 上启动它。
 
 ## 它做了什么
 
 1. Host 半注册同源路由 `GET /services/list/<sessionId>`；
 2. 路由用 Host 自己的 `sessions` 找到会话、用 `workingDirectory` 拿到该会话的**实际工作目录**；
-3. 读该目录的 `package.json`，返回 `scripts` 列表（没有文件时返回 `hasManifest: false`）；
-4. 点脚本 → 在右侧栏**新建一个终端**、把命令写进去，并把那个终端开成标签页。
+3. 扫该目录：根 `package.json` 的 `scripts`、workspace 里的每个包、`go.work` 的模块、
+   `pom.xml` / `build.gradle`；每条行带自己所属的目录（`dir`），客户端据此拼成树（见「目录树」）；
+4. 点启动 → `POST /services/start/<sessionId>`，Host 起进程并持有它，浏览器轮询 `state` / `output`。
 
 ## 执行：Host 侧自管进程
 
@@ -28,6 +29,11 @@ stdout/stderr 用 collect 模式收着，浏览器轮询 `state` 与 `output`。
 |---|---|---|
 | npm 脚本 | `<pm> run <name>`（按最近 lockfile 判定 pnpm / yarn / npm） | 脚本所属包目录 |
 | Go 程序 | `go run ./path/to/cmd` 原样执行 | 工作区根（符合 `go.work` 解析） |
+| Maven | `<runner> -f <pom> <goal>` | 工作区根（pom 路径已在命令里） |
+| Gradle | `<gradlew> -p <目录> <task>` | 工作区根（子工程由 `-p` 选中） |
+
+启动请求里 `dir` 是**行的身份**（所属模块目录），`cwd` 是**进程的工作目录**。npm 行的两者相同；
+Go/Maven/Gradle 行的 `dir` 是模块、`cwd` 是根——命令本身已经带了相对路径，换目录反而会跑错。
 
 走包管理器而不是直接跑脚本正文，是因为 `npm run` 才会把 `node_modules/.bin` 放进 PATH——
 `concurrently` 这类本地 CLI 只有这样才能找到。作为双保险，也把包与根的 `.bin` 注入 PATH。
@@ -92,14 +98,51 @@ Invoke-WebRequest http://127.0.0.1:63428/services/list/session-<uuid> -UseBasicP
 
 不带前缀会 404（Host 里查不到会话），这是正常的。
 
-## 嵌套结构（monorepo）
+## 分区 + 模块树（monorepo / 多模块）
 
-工作区声明的子包会扫描，**没有声明但向下两层存在 `package.json` 的目录也会扫描**（和
-Maven 的 `pom.xml`、Gradle 的 `build.gradle` 扫描深度一致）：像 `ohohoho/` 这种自带
-`.git`、`package-lock.json`、没有写进 workspace 的嵌套项目，也应当出现在列表里，而不是
-因为 pnpm 没枚举就消失。扫描同样跳过 `node_modules`、`dist`、`build`、`target` 等目录。
-分组标题用**目录路径**而不是包名：一个工作区里可以有几个同名 `frontend` 包，标题重复就
-没法区分。
+列表有**两个轴**，缺一个都会乱：
+
+1. **先按命令类型分区**：`npm`（package.json 脚本，含 python/docker/.NET 那些命令）、`Go`、
+   `Maven`、`Gradle`、`Java` 各自一段。不同类型的命令不会挤在同一张列表里——Go 程序不会再
+   出现在两条 npm 脚本中间；分区的标题带工具自己的图形和该段的总行数。
+2. **分区内按目录分层**：一条命令属于哪个目录，就挂在哪个目录节点下，目录按磁盘层级嵌套
+   （`apps/web` 是 `apps` 的子节点）。Maven 多模块因此是"每个模块一个节点"，
+   不再是几十条一模一样的 `clean`/`compile`/`test` 平铺。
+
+- **节点标题**是目录末段，右侧数字是**整棵子树**的行数，`title` 里带完整相对路径；
+- **模块名**：Maven 的 artifactId、Go 模块名和目录末段不同时，标题后面补一段 mono 的模块名
+  （`child-a · order-service`）；相同就不重复；
+- **默认折叠**：有子节点的节点默认收起（分区本身始终展开），否则第一次打开仍然是一面墙；
+- **展开状态持久化**：存在 `.dsh/services.json` 的 `ui.expanded`，节点 id 是 `分区:目录`
+  （`go:tools/ring`）——同一个目录可以在 Go 分区里展开、在 npm 分区里收起；
+- **搜索自动展开**：命中行所在的整条路径（以及它所属分区）都显示，不匹配的行、节点、分区消失；
+- **行随节点缩进**：子节点的标题与它的行一起往右让一档，层级一眼可见。
+
+行的身份是 `(dir, name)`：`scripts[].dir` 是行所属的目录（npm 是包目录，Maven 是 pom 目录，
+Go 是模块目录），pin、启动变体、「最近启动」都按它存。旧版把所有 Maven 行放在 `dir: ""` 下，
+多模块时每个模块的 `package` 是同一条身份——现在每个 pom 各有一条。
+
+响应形状：
+
+```json
+{ "dir": "...", "hasManifest": true, "expanded": ["go:tools", "go:tools/ring"],
+  "groups": [
+    { "id": "root", "kind": "npm", "name": "my-repo", "dir": "",
+      "scripts": [{ "name": "dev", "command": "node scripts/dev.js", "dir": "" }] },
+    { "id": "tools/ring", "kind": "go", "name": "Go", "dir": "",
+      "scripts": [{ "name": "cmd/api", "command": "go run ./tools/ring/cmd/api",
+                    "dir": "tools/ring", "module": "ring" }] }
+  ] }
+```
+
+`groups[].kind` 决定分区，`groups[].dir` 是**命令在哪个目录里跑**，`scripts[].dir` 是**这一行属于
+哪个模块**。前两者对 npm 行相同；Go/Maven 行的 `dir` 是模块，命令本身带 `./tools/...` /
+`-f sub/pom.xml`，所以仍然从工作区根启动。客户端负责把 `scripts[].dir` 拼成"分区 → 目录树"，
+Host 不需要发嵌套结构。
+
+扫描范围除了 workspace 声明，还包括**没有声明但向下两层存在 `package.json`** 的目录（和 Maven 的
+`pom.xml`、Gradle 的 `build.gradle` 扫描深度一致）：自带 `.git`、`package-lock.json` 却没写进
+workspace 的嵌套项目也应该出现。扫描跳过 `node_modules`、`dist`、`build`、`target` 等目录。
 
 声明的来源按优先级：
 
@@ -112,25 +155,8 @@ Maven 的 `pom.xml`、Gradle 的 `build.gradle` 扫描深度一致）：像 `oho
 
 两层的 `package.json` 回退扫描也受同一个 60 包上限约束；显式声明的包优先占用名额。
 
-响应形状：
-
-```json
-{ "dir": "...", "hasManifest": true, "workspacePatterns": ["packages/*"],
-  "groups": [
-    { "id": "root", "name": "my-repo", "dir": "", "scripts": [...] },
-    { "id": "packages/web", "name": "@my/web", "dir": "packages/web", "scripts": [...] }
-  ] }
-```
-
-客户端的分组标题**一直显示**（它是唯一说明"这些脚本属于哪个包"的东西），并且是：
-
-- **没有脚本的包不出现**：Host 在返回前就过滤掉了空分组，客户端再过滤一次，所以不会看到空标题；
-- **吸顶**：`position: sticky`，滚动时停在列表顶部，同一组的脚本从它下面滑过；
-- **可折叠**：点标题折叠/展开该组，右侧显示该组脚本数量；折叠状态在刷新后保留；
-- 标题文字超长时省略，`title` 里带完整路径。
-
-下拉里用同一套标题，只是更紧凑（无边框、`radius-sm`），嵌套多包时也不会迷路。
-
+节点标题超长时省略，`title` 里带完整路径。下拉里用同一套"分区 + 树"，只是更紧凑
+（无边框、`radius-sm`）。
 ## Go 项目怎么办
 
 Go 没有 `package.json` 那样的脚本清单，它的可执行目标是 **`package main` 目录**，等价启动命令是
@@ -139,10 +165,10 @@ Go 没有 `package.json` 那样的脚本清单，它的可执行目标是 **`pac
 - `go.work` 存在 → 按它列出的模块扫；否则找根部的 `go.mod`；
 - 每个模块内做**有界**的广度遍历（深度 4、最多 1200 个目录），跳过
   `node_modules`/`vendor`/`testdata`/`dist`/`build`/点开头等目录；
-- 含 `package main` 的目录生成一条，**按模块分组**（`Go · tools/ring`、`Go · fx/backend`）；
-  原来是把所有 Go 程序塞进一个 `Go` 组，模块一多就是一面墙，且与 npm 分组的层级语义不一致；
-- 条目名是程序名（`standalone`），`模块末段 · 程序名` 放在 `label` 上；命令是工作区根目录起算的
-  完整路径 `go run ./tools/ring/cmd/standalone`，既看得出属于哪个模块，也能直接复制执行。
+- 含 `package main` 的目录生成一条，挂在 **Go 分区**里它所属的模块节点下（模块目录就是节点的路径）；
+  条目名是模块内的包路径（`cmd/api`、`cmd/worker`），不是末段名字——两个模块各有一个
+  `standalone` 也能分清；
+- 命令是工作区根目录起算的完整路径 `go run ./tools/ring/cmd/api`，和节点位置对得上，也能直接复制执行。
 
 没有 `package main` 的库模块（例如只有 `libs/codec` 这种）不会出现在面板里。
 
@@ -150,9 +176,10 @@ Makefile / Taskfile / justfile **目前不解析**：它们不是 Go 的约定�
 
 ## Maven / Gradle / Spring
 
-JVM 项目没有脚本清单，能"运行"的是**构建工具的目标**。所以和 Go 一样单独扫，产出同样形状的分组：
+JVM 项目没有脚本清单，能"运行"的是**构建工具的目标**。所以和 Go 一样单独扫，每个 pom 的脚本挂在
+**它所在目录的节点**下：
 
-- 找 `pom.xml`（根 + 工作区包 + 两层以内的子目录），每个 pom 生成一组脚本：
+- 找 `pom.xml`（根 + 工作区包 + 两层以内的子目录），每个 pom 生成一批行：
   - **生命周期**：`clean`、`compile`、`test`、`package`、`install`——就是 IDEA Maven 面板里那排；
   - **插件 goal**：pom 里出现对应插件才给，现在认 `spring-boot:run`、`exec:java`、`jetty:run`、
     `tomcat7:run`、`cargo:run`；
@@ -170,17 +197,19 @@ JVM 项目没有脚本清单，能"运行"的是**构建工具的目标**。所�
   把 `TERM=dumb` 写进环境：jline 因此安静地降级成 dumb 终端，那两行警告不再出现，日志从
   `[INFO] BUILD SUCCESS` 开始。
 - Gradle 同理：`build.gradle`/`.kts` → `build`、`test`，含 `org.springframework.boot` 时给
-  `bootRun`（不再给 `run`）；有 `gradlew` 就用 `./gradlew`。
+  `bootRun`（不再给 `run`）；子目录的工程用 `-p <目录>` 选中它（有 `gradlew` 时先找该目录自己的，
+  没有再退回根目录那个）——不加 `-p` 的话子工程的行会去构建根工程。
 
-所有 Maven 条目归到 `Maven` 那一个组，Gradle 归到 `Gradle`，和 Go 组并列——分组标题是
-"这些脚本属于哪个工具"，不是每个项目一个组。
+模块的归属就是目录：`child-a` 的行在 **Maven 分区**的 `child-a` 节点下，根 pom 的行留在 Maven
+分区的最上层（它本来就会构建全部模块）。多模块默认折叠，展开哪个由读者决定；再也不会出现
+几十条一模一样的 `clean` 平铺在一起。
 
 还没做：纯 `javac`/`java` 的散装工程（没有构建工具就没有可靠的主类发现），以及 `Makefile`。
 
 ## Java 启动类
 
 Maven 工程里"能运行的东西"不只在 pom 里：`src/main/java` 下带 `public static void main` 的类，
-就是 IDEA 里那个绿三角。它们单独成一组 `Java`：
+就是 IDEA 里那个绿三角。它们是 **Java 分区**，行挂在对应 pom 的模块节点下：
 
 - 扫 `src/main/java` 下所有 `.java`（有预算，最多 400 个文件），认 `public static void main`
   （`String[]`、`String...`、`final`、`static public` 这些写法都算），`module-info.java` /
@@ -270,15 +299,20 @@ Maven / Gradle 跑在 Host 继承来的 `JAVA_HOME` 上（这台机器是机器�
    → `lint/check/format` → `size/report/audit` → 其他；
 3. 最后按名称。
 
+排序只在**同一个节点的行之间**生效，而且只按工具重排：**Maven / Gradle / Java / Go 行保持发现顺序**。
+原因是按名字排会把 `clean` 排到 `test` 后面——生命周期是构建工具定义的顺序，不是字母序。
+npm 脚本仍然按"用途"排，因为它们没有别的顺序约定。
+
 工具判定先看这条脚本自己声明的类型（`category`）——Java 的 `main` 行命令行虽然以 Maven 开头，
 它仍然是 Java 程序，图标、排序、tooltip 都按 Java 算；没有声明时才退回"命令行里最先出现的已知
 程序名"（`detectRuntime`）。两处都走同一个 `runtimeOf(script)`，所以列表顺序、图标、tooltip
 三者永远一致。
 
-- **下拉顶部有搜索框**：打开即聚焦，按脚本名**和命令内容**做大小写不敏感的过滤，组名不参与匹配；
-  没有命中时显示「没有匹配的脚本」。每次打开都会清空上一次的输入。
+- **搜索框**：面板和下拉顶部都有，按脚本名**和命令内容**做大小写不敏感的过滤；命中行所在的
+  整条目录路径会自动展开，不匹配的行和节点不出现；没有命中时显示「没有匹配的脚本」。下拉每次
+  打开都会清空上一次的输入。
 
-排序在**渲染时**也会重算（不只拉取时），所以 HMR 保留了旧 state 也不会显示成乱序。
+目录树在**每次渲染时**从当前 groups 重建，所以 HMR 保留了旧 state 也不会留下过期节点。
 
 
 
@@ -289,7 +323,7 @@ Maven / Gradle 跑在 Host 继承来的 `JAVA_HOME` 上（这台机器是机器�
 
 | 图形 | 工具 | 匹配 |
 |---|---|---|
-| Node.js 六边形 | node | `node`、`tsx`、`ts-node`、`nodemon`、`vite`、`next`、`webpack`、`rollup`、`esbuild`、`jest`、`vitest`、`mocha` |
+| Node.js 六边形 | node | `node`、`tsc`、`tsx`、`ts-node`、`ts-node-dev`、`nodemon`、`vite`、`vue-tsc`、`vue-cli-service`、`nuxt`、`astro`、`svelte-kit`、`next`、`webpack`、`rollup`、`esbuild`、`jest`、`vitest`、`mocha` |
 | npm 标志 | npm / pnpm / yarn | 三种包管理器共用 npm 的图标与 npm 红 `#CB3837`，只有右侧文字与 tooltip 区分 |
 | Maven 标志（IDEA 那个 M） | mvn | `mvn`、`mvnd`，tint 用 IDEA 的蓝 `#3574F0` |
 | Gradle 标志 | gradle | `gradle`、`gradlew` |
@@ -343,7 +377,7 @@ dsh --profile web plugin install "github:Littlearphone/dsh-plugins#path:/service
 ```
 
 或用 `plugin_manager` 的 `install_bundle`，目标传上面两种字符串之一。
-以上两种写法都实测装成过（`application: applied`，版本 0.1.3）。
+以上两种写法都实测装成过（`application: applied`，当前版本 0.2.0）。
 
 ## 运行结束提示（toast）
 
@@ -362,7 +396,7 @@ toast 一直保留**，回到窗口后重新给满 8 秒。最多同时堆 4 张
   `state`，所以“执行结束”不会因为面板关着而丢掉；
 - **toast 是插件自己的 overlay**，注册在 `shell.overlay`（order 900），不依赖 DSH 内部的
   临时提示实现；样式只用了 `--dsw-*` 语义 token；
-- **失败 toast 带「查看服务」**：点击后打开侧栏面板，清空搜索、展开目标分组、把失败行滚到
+- **失败 toast 带「查看服务」**：点击后打开侧栏面板，清空搜索、展开目标行所在的整条目录路径、把失败行滚到
   视野中间并高亮约 3 秒；成功 toast 没有这个按钮。
 
 ## 启动变体（IDEA 式）
@@ -372,20 +406,22 @@ toast 一直保留**，回到窗口后重新给满 8 秒。最多同时堆 4 张
 
 ```jsonc
 {
-  "version": 3,
+  "version": 4,
   "configs": [
     { "id": "c-xxx", "dir": "", "script": "dev:all", "label": "调试", "args": "--watch" },
     { "id": "c-yyy", "dir": "", "script": "dev:all", "label": "剖面", "args": "--inspect" },
-    { "id": "c-zzz", "dir": "", "script": "clean", "label": "IDEA 的 JDK", "runner": "mvnw",
+    { "id": "c-zzz", "dir": "child-a", "script": "package", "label": "IDEA 的 JDK", "runner": "mvnw",
       "jdk": "C:\\Users\\me\\.jdks\\temurin-25.0.1" }
   ],
   "selected": { "|dev:all": "c-xxx" },   // 该脚本上次选中的变体
   "pinned": [{ "dir": "", "script": "dev:all" }],
-  "ui": { "recent": {}, "collapsed": [] }
+  "ui": { "recent": {}, "expanded": ["go:tools", "go:tools/ring"] }
 }
 ```
 
-- **键是 `id`**，不是 `(dir, script)`；`selected` 记住每条脚本上次用哪个；
+- **键是 `(dir, script)`**：`dir` 是这一行所属的模块目录，所以 `child-a` 的 `package` 和
+  `child-b` 的 `package` 是两条独立配置（旧版都在 `dir: ""` 下，会互相覆盖）；
+- **`id` 才是变体的键**，`selected` 记住每条脚本上次用哪个；
 - **启动请求带 `configId`**，Host 按 id 取那一条，参数、环境、目录都从它来；
 - **`args` 是原始字符串、原样透传**：`npm run x -- <args>`，引号与分组不会被拆散；
 - **脚本正文永远只读**：`normaliseConfig` 不接受 `command` 字段，覆盖不了 `package.json`；
@@ -440,20 +476,20 @@ Host 半侧按职责拆开（普通 ESM，`import` 直接引）：
 依赖是单向的：`config → discover → processes → routes → index`；`discover → download → jdk`，
 `routes → download`。
 
-客户端半侧拆成入口 + 9 个包内 chunk，最大 534 行：
+客户端半侧拆成入口 + 9 个包内 chunk，最大 592 行：
 
 | 文件 | 行数 | 职责 |
 |---|---|---|
-| `client.js` | 438 | 入口：locale、注册、chunk 装载与拼装 |
-| `client.data.js` | 197 | 运行时识别、图标、排序与过滤 |
-| `client.css.js` | 230 | 两张样式表 |
-| `client.store.js` | 286 | store、emit、取数 hook、完成的运行、toast 队列 |
-| `client.editor.js` | 499 | 按脚本类型变的启动配置卡片、输出视图 |
-| `client.actions.js` | 395 | 固定、启动、分组标题、菜单项、两步确认按钮 |
-| `client.panel.js` | 534 | 侧栏面板与标题 |
-| `client.menu.js` | 262 | 头部入口与下拉覆盖层 |
-| `client.toast.js` | 87 | 执行结束的右下角 toast |
-| `client.download.js` | 237 | 下载 JDK / Maven 的安装面板与轮询 |
+| `client.js` | 446 | 入口：locale、注册、chunk 装载与拼装 |
+| `client.data.js` | 355 | 运行时识别、图标、分区 + 模块树（`buildSections`）与排序 |
+| `client.css.js` | 271 | 两张样式表 |
+| `client.store.js` | 325 | store、emit、取数 hook、完成的运行、toast 队列 |
+| `client.editor.js` | 525 | 按脚本类型变的启动配置卡片、输出视图 |
+| `client.actions.js` | 522 | 固定、启动、分区/节点标题、菜单项、两步确认按钮 |
+| `client.panel.js` | 592 | 侧栏面板：分区 + 模块树的渲染与标题 |
+| `client.menu.js` | 281 | 头部入口与下拉覆盖层（同一套分区 + 树） |
+| `client.toast.js` | 108 | 执行结束的右下角 toast |
+| `client.download.js` | 246 | 下载 JDK / Maven 的安装面板与轮询 |
 
 拆分的两个硬约束（都踩过）：
 
@@ -471,8 +507,8 @@ Host 半侧按职责拆开（普通 ESM，`import` 直接引）：
 
 - **输出只回传尾部**：Host 每次回**最后 64KB**（带 `truncated` 标记），客户端最多渲染 400 行。
   想看完整历史要改成按 offset 增量拉取（`readFrom(nextOffset)` 已支持），再谈虚拟滚动。
-- **匹配按命令文本**：同一条命令在多个包里出现时，它们共用一个状态。要精确得给每次启动一个
-  与具体行绑定的 id。
+- **匹配按命令文本 + 模块目录**：`(command, dir)` 决定一条运行属于哪一行，所以两个模块跑同样的
+  `npm run dev` 不再互相点亮。同一行多次启动仍然只保留最近一次。
 - **不需要手动清理**：每个脚本只保留最近一次运行（再次启动即替换），结束的记录 5 分钟后自动消失。
 - **没有自定义命令**：只能看到 `package.json` 的 scripts 和 `package main`，不能手工添加
   （比如 `docker compose up`）。

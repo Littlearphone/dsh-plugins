@@ -9,7 +9,7 @@ window.__ModuleLoader__.load({
     const h = React.createElement;
 
     function createMenu(d) {
-      const { t, useLocaleRevision, CSS, store, setOpen, useServices, useStoreRevision, useScripts, filterGroups, KIND, menuItems, stopService, restartService, useArmedAction, useCollapsedGroups, useServiceNotices, openPanel } = d;
+      const { t, useLocaleRevision, CSS, store, setOpen, useServices, useStoreRevision, useScripts, buildSections, menuItems, stopService, restartService, useArmedAction, useExpandedNodes, useServiceNotices, openPanel } = d;
 
         /**
          * Header entry: toggles the dropdown. It also publishes the Session and
@@ -103,7 +103,10 @@ window.__ModuleLoader__.load({
           useStoreRevision();
           const [anchor, setAnchor] = React.useState(null);
           const [state, load] = useScripts(store.open ? store.sessionId : undefined);
-          const [collapsed, toggleGroup] = useCollapsedGroups();
+          const [expandedNodes, toggleNode] = useExpandedNodes(
+            store.open ? store.sessionId : undefined,
+            state.expanded,
+          );
           const services = useServices(store.open ? store.sessionId : undefined);
           const [armed, arm, disarm] = useArmedAction();
 
@@ -158,21 +161,37 @@ window.__ModuleLoader__.load({
 
           if (store.open === false || anchor === null) return null;
 
-          const visible = filterGroups(state.groups, query);
+          // The dropdown is the same sections-and-modules list as the panel:
+          // filter rows first, then rebuild, so a search says where each match
+          // lives (which tool, which module).
+          const needle = query.trim().toLowerCase();
+          const matches = (script) =>
+            needle === '' ||
+            String(script.name).toLowerCase().includes(needle) ||
+            String(script.command).toLowerCase().includes(needle);
+          const visible = state.groups
+            .map((group) => ({ ...group, scripts: group.scripts.filter(matches) }))
+            .filter((group) => group.scripts.length > 0);
+          const sections = buildSections(visible);
           // Every service, not just the running ones: a finished run keeps its
           // exit code on the row, so the dropdown answers "how did it end?"
-          // without opening the panel.
+          // without opening the panel. Keyed by the row's identity (command +
+          // module), because two packages can run the same script body.
           const runningByCommand = new Map();
           for (const service of services) {
-            runningByCommand.set(String(service.source ?? service.command), service);
+            runningByCommand.set(
+              String(service.source ?? service.command) + '\u0000' + String(service.dir ?? ''),
+              service,
+            );
           }
           const items =
             state.phase === 'ready'
-              ? visible.length > 0
+              ? sections.length > 0
                 ? menuItems(
-                    visible,
-                    collapsed,
-                    toggleGroup,
+                    sections,
+                    expandedNodes,
+                    toggleNode,
+                    query,
                     runningByCommand,
                     (id) => void stopService(store.sessionId, id),
                     (id) => {

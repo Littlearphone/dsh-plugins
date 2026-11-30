@@ -20,7 +20,11 @@ window.__ModuleLoader__.load({
         label: 'node',
         tint: '#5FA04E',
         icon: 'node',
-        pattern: /(^|[\s/\\])(node|tsx|ts-node|nodemon|vite|next|webpack|rollup|esbuild|jest|vitest|mocha)\b/,
+        // The CLIs a package.json script actually calls. `vue-tsc` was missing,
+        // so a `vue-ts` script fell through to the generic glyph — every row a
+        // node tool runs should read as node, not as "unknown".
+        pattern:
+          /(^|[\s/\\])(node|tsc|tsx|ts-node|ts-node-dev|nodemon|vite|vue-tsc|vue-cli-service|nuxt|astro|svelte-kit|next|webpack|rollup|esbuild|jest|vitest|mocha|webpack-cli|web-test-runner)\b/,
       },
       { id: 'go', label: 'go', tint: '#00ADD8', icon: 'go', pattern: /(^|[\s/\\])go\b/ },
       { id: 'maven', label: 'mvn', tint: '#3574F0', icon: 'maven', pattern: /(^|[\s/\\])(mvn|mvnd)\b/ },
@@ -183,6 +187,107 @@ window.__ModuleLoader__.load({
       );
     }
 
+    /** Section order and labels: one section per tool, the way the old list grouped them. */
+    const SECTION_ORDER = ['npm', 'go', 'maven', 'gradle', 'java'];
+    const SECTION_LABEL = { npm: 'npm', go: 'Go', maven: 'Maven', gradle: 'Gradle', java: 'Java' };
+
+    /**
+     * Two axes, both kept: a **section per kind of command** (npm scripts, Go
+     * programs, Maven/Gradle targets, Java mains never share one list) and,
+     * inside each section, a **module tree** — every row hangs under the
+     * directory that owns it and those directories nest like they do on disk.
+     *
+     * A single flat list per tool turned a multi-module Maven build into a wall
+     * of identical rows; a single tree per project mixed Go programs into the
+     * npm scripts. Both relationships have to stay readable at once, so the
+     * sections are the outer axis and the tree the inner one.
+     *
+     * Node ids are prefixed with the section kind: the same directory may be
+     * open under Go and closed under npm.
+     */
+    function buildSections(groups) {
+      const makeNode = (section, path) => ({
+        path,
+        id: section.kind + ':' + path,
+        name: path === '' ? section.name : path.split('/').pop(),
+        depth: path === '' ? 0 : path.split('/').length,
+        rows: [],
+        children: [],
+        modules: new Set(),
+        count: 0,
+      });
+      const find = (node, path) => {
+        if (node.path === path) return node;
+        for (const child of node.children) {
+          const hit = find(child, path);
+          if (hit !== undefined) return hit;
+        }
+        return undefined;
+      };
+      const nodeFor = (section, path) => {
+        const existing = find(section.root, path);
+        if (existing !== undefined) return existing;
+        const segments = path.split('/');
+        const parent = nodeFor(section, segments.slice(0, -1).join('/'));
+        const node = makeNode(section, path);
+        parent.children.push(node);
+        return node;
+      };
+
+      const sections = new Map();
+      const sectionFor = (kind) => {
+        const existing = sections.get(kind);
+        if (existing !== undefined) return existing;
+        const section = { kind, name: SECTION_LABEL[kind] ?? kind, root: undefined, count: 0 };
+        section.root = makeNode(section, '');
+        sections.set(kind, section);
+        return section;
+      };
+
+      for (const group of groups) {
+        const kind = SECTION_ORDER.includes(group.kind) ? group.kind : 'npm';
+        const section = sectionFor(kind);
+        for (const script of group.scripts) {
+          const dir = typeof script.dir === 'string' ? script.dir : String(group.dir ?? '');
+          const node = nodeFor(section, dir);
+          node.rows.push({ group, script, dir, kind });
+          if (typeof script.module === 'string' && script.module !== '') {
+            node.modules.add(script.module);
+          }
+        }
+      }
+
+      const finish = (node) => {
+        let count = node.rows.length;
+        for (const child of node.children) count += finish(child);
+        node.count = count;
+        // Rows keep discovery order: Maven's lifecycle is a sequence, not an
+        // alphabet, and re-sorting by name put `clean` after `test`. Only the
+        // tool may reorder rows inside one node (npm groups arrive pre-sorted).
+        node.rows.sort((left, right) => toolRank(left.script) - toolRank(right.script));
+        node.children.sort((left, right) => left.name.localeCompare(right.name));
+        return count;
+      };
+
+      const ordered = [...sections.values()].sort(
+        (left, right) => SECTION_ORDER.indexOf(left.kind) - SECTION_ORDER.indexOf(right.kind),
+      );
+      for (const section of ordered) section.count = finish(section.root);
+      return ordered.filter((section) => section.count > 0);
+    }
+
+    /** Ancestor node ids of one row's directory inside its section, root excluded. */
+    function nodePathOf(dir, kind) {
+      const text = String(dir ?? '');
+      if (text === '') return [];
+      const segments = text.split('/');
+      const paths = [];
+      for (let index = 1; index <= segments.length; index += 1) {
+        paths.push((kind === undefined ? '' : kind + ':') + segments.slice(0, index).join('/'));
+      }
+      return paths;
+    }
+
     /**
      * Scripts are ordered by the tool that runs them first — package managers,
      * then node, go, the JVM tools, python, docker, .NET — so an `npm run` entry
@@ -242,7 +347,7 @@ window.__ModuleLoader__.load({
 
 
 
-      return { RUNTIMES, BRAND_ICONS, GENERIC_ICON, detectRuntime, runtimeOf, RuntimeBadge, sortScripts, filterGroups, toolRank, scriptRank };
+      return { RUNTIMES, BRAND_ICONS, GENERIC_ICON, detectRuntime, runtimeOf, RuntimeBadge, sortScripts, buildSections, nodePathOf, filterGroups, toolRank, scriptRank };
     }
 
     return { createData };

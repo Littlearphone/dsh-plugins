@@ -395,6 +395,12 @@ export async function mavenGroups(root, known = []) {
       scripts.push({
         name: goal,
         label,
+        // One row per pom: a multi-module build gets its own node per module
+        // instead of ten identical `clean`/`package` rows side by side, and the
+        // module directory is also the row's identity (two poms may both offer
+        // `package`).
+        dir: relative,
+        module: artifact,
         // No `-q`: quiet mode swallows every `[INFO]` line, so a successful
         // build left the panel showing nothing but mvnd's terminal warning —
         // indistinguishable from a failure, with an exit code of 0. The panel
@@ -533,6 +539,8 @@ export async function javaGroups(root, known = []) {
       scripts.push({
         name: className,
         label,
+        dir: relative,
+        module: artifact,
         // `compile` first: `exec:java` runs whatever is in `target/classes`, and a
         // stale or missing class there is the one way this row looks "broken".
         // No `-q`: `exec:java` reports the application's stdout at INFO level, so
@@ -557,6 +565,8 @@ export async function javaGroups(root, known = []) {
       scripts.push({
         name: className,
         label: basename(root) || 'java',
+        dir: '',
+        module: basename(root) || 'java',
         command: javacCommand(join(JAVA_SOURCE_DIR, source), className),
         category: 'javac',
         runner: '',
@@ -591,7 +601,7 @@ export function environmentWarnings(groups, hasJdk) {
   return warnings;
 }
 
-/** Gradle projects in one group, mirroring the Maven group. */
+/** Gradle projects, each row owned by the build file's directory. */
 export async function gradleGroups(root, known = []) {
   const dirs = [...new Set(['', ...known, ...(await dirsWithFile(root, 'build.gradle', 2)), ...(await dirsWithFile(root, 'build.gradle.kts', 2))])];
   const scripts = [];
@@ -607,8 +617,17 @@ export async function gradleGroups(root, known = []) {
         continue;
       }
     }
-    const wrapper = (await readdir(base).catch(() => [])).some((name) => name === 'gradlew' || name === 'gradlew.bat');
-    const runner = wrapper ? './gradlew' : 'gradle';
+    const ownWrapper = (await readdir(base).catch(() => [])).some((name) => name === 'gradlew' || name === 'gradlew.bat');
+    const rootWrapper = (await readdir(root).catch(() => [])).some((name) => name === 'gradlew' || name === 'gradlew.bat');
+    // `gradlew` is a relative path, so a nested build needs its own wrapper path
+    // (own folder first) and `-p` to select the project; without both, a row
+    // listed under `sub` would build the root project instead.
+    const runner = ownWrapper
+      ? `./${relative === '' ? 'gradlew' : `${relative}/gradlew`}`
+      : rootWrapper
+        ? './gradlew'
+        : 'gradle';
+    const project = relative === '' ? '' : ` -p ${shellPath(relative)}`;
     const label = relative === '' ? 'gradle' : relative;
     const springBoot = text.includes('org.springframework.boot') || text.includes('spring-boot');
     for (const [task, hint] of GRADLE_TASKS) {
@@ -617,7 +636,9 @@ export async function gradleGroups(root, known = []) {
       scripts.push({
         name: task,
         label,
-        command: `${runner} ${task}`,
+        dir: relative,
+        module: relative === '' ? 'gradle' : relative.split('/').pop(),
+        command: `${runner}${project} ${task}`,
         category: 'gradle',
         hint,
       });
@@ -628,9 +649,11 @@ export async function gradleGroups(root, known = []) {
 }
 
 /**
- * All Go programs of the workspace in one group, because that is how a reader
- * looks for them ("where is the Go stuff"). The module still shows up in each
- * entry's label (`ring · standalone`) and its command carries the full path.
+ * All Go programs of the workspace, each row owned by its module (`dir`): the
+ * panel nests a module's programs under that module instead of stacking every
+ * Go program into one flat "Go" wall. The row name is the program's path inside
+ * its module (`cmd/api`), which is what makes two modules' `main` packages
+ * distinguishable at a glance.
  */
 export async function goGroups(root) {
   const modules = await goModuleDirs(root);
@@ -639,13 +662,20 @@ export async function goGroups(root) {
     const base = join(root, moduleDir);
     const mains = await mainPackages(base);
     if (mains.length === 0) continue;
+    const moduleName = moduleDir === '' ? basename(root) || 'go' : moduleDir.split('/').pop();
     for (const relative of mains) {
-      const last = relative === '' ? 'main' : relative.split('/').pop();
       const full =
         relative === '' ? moduleDir : moduleDir === '' ? relative : `${moduleDir}/${relative}`;
       scripts.push({
-        name: last,
-        label: moduleDir === '' ? last : `${moduleDir.split('/').pop()} · ${last}`,
+        // The path inside the module, not just its last segment: `cmd/api` and
+        // `cmd/worker` are different programs, and `main` twice is not a name.
+        name: relative === '' ? 'main' : relative,
+        label: moduleName,
+        // Every row of one module belongs to that module's node in the tree;
+        // the command still starts from the workspace root, which is where
+        // `go run ./tools/x/cmd/api` resolves.
+        dir: moduleDir,
+        module: moduleName,
         command: full === '' ? 'go run .' : `go run ./${full}`,
         category: 'go',
       });

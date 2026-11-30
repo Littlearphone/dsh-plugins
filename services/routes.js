@@ -180,7 +180,13 @@ export function createHandler(ctx) {
         reply(response, 400, { error: 'bad-body' });
         return;
       }
-      const cwd = body.dir === undefined || body.dir === '' ? dir : join(dir, String(body.dir));
+      // `cwd` is where the process runs; `dir` is the row's identity. They are
+      // the same for an npm script. A Go program or a Maven module is identified
+      // by its own folder while it still starts from the workspace root, because
+      // its command carries the full relative path.
+      const cwdRelative =
+        body.cwd === undefined || body.cwd === null ? String(body.dir ?? '') : String(body.cwd);
+      const cwd = cwdRelative === '' ? dir : join(dir, cwdRelative);
       const started = await spawnService(
         ctx,
         sessionId,
@@ -189,9 +195,9 @@ export function createHandler(ctx) {
           command: body.command,
           source: body.source,
           dir: body.dir,
+          cwd,
           kind: body.kind,
           configId: body.configId,
-          cwd,
         },
         dir,
       );
@@ -266,17 +272,19 @@ export function createHandler(ctx) {
         return;
       }
       const doc = await readDoc(dir);
-      const collapsed = Array.isArray(body.collapsed)
-        ? body.collapsed.filter((id) => typeof id === 'string')
-        : doc.collapsed;
+      // Tree nodes are collapsed by default; the document remembers the ones a
+      // reader opened, so a multi-module workspace reopens the way it was left.
+      const expanded = Array.isArray(body.expanded)
+        ? body.expanded.filter((id) => typeof id === 'string')
+        : doc.expanded;
       const selected = { ...doc.selected };
       if (typeof body.dir === 'string' && typeof body.script === 'string') {
         const key = scriptKey(body.dir, body.script);
         if (body.configId === undefined || body.configId === '') delete selected[key];
         else selected[key] = String(body.configId);
       }
-      await writeDoc(dir, { ...doc, collapsed, selected });
-      reply(response, 200, { collapsed, selected });
+      await writeDoc(dir, { ...doc, expanded, selected });
+      reply(response, 200, { expanded, selected });
       return;
     }
 
@@ -429,7 +437,12 @@ export function createHandler(ctx) {
           : environmentWarnings(groups, (jdk.project ?? '') !== '' || (await jdkAvailable(dir)));
       for (const group of groups) {
         group.scripts = group.scripts.map((script) => {
-          const merged = withConfig(script, group.dir, doc);
+          // A row's own directory, when discovery knows it (Go module, Maven
+          // pom, Gradle build file): that is both where the tree places the row
+          // and the identity its pin, variant and "last started" belong to.
+          // Group-level rows (npm scripts) fall back to the package directory.
+          const rowDir = typeof script.dir === 'string' ? script.dir : group.dir;
+          const merged = withConfig(script, rowDir, doc);
           // A chosen Maven runner replaces the one discovery picked, in the text
           // the row shows as well as in what the Host will actually run. Java
           // rows run through the same runner, so they take the same override.
@@ -437,15 +450,16 @@ export function createHandler(ctx) {
             group.kind === 'maven' || group.kind === 'java'
               ? withRunner(merged.command, merged.runner, wrapperOfCommand(dir, merged.command))
               : merged.command;
-          const key = scriptKey(group.dir, script.name);
+          const key = scriptKey(rowDir, script.name);
           return {
             ...merged,
             command,
+            dir: rowDir,
             // Every script carries its package.json name, overridden or not: the
             // editor and the pin toggle both post this value back as identity.
             original: script.name,
             pinned: doc.pinned.some(
-              (entry) => entry.dir === group.dir && entry.script === script.name,
+              (entry) => entry.dir === rowDir && entry.script === script.name,
             ),
             lastStartedAt: Number(doc.recent[key] ?? 0),
           };
@@ -462,7 +476,7 @@ export function createHandler(ctx) {
         dir,
         hasManifest: root !== undefined,
         groups: groups.filter((group) => group.scripts.length > 0),
-        collapsed: doc.collapsed,
+        expanded: doc.expanded,
         workspacePatterns: globs,
         skippedPatterns: skipped,
         jdk,

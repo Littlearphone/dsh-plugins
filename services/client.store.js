@@ -136,11 +136,11 @@ window.__ModuleLoader__.load({
 
     /** Fetch the workspace manifest summary for one Session. */
     function useScripts(sessionId) {
-      const [state, setState] = React.useState({ phase: 'idle', dir: '', groups: [], jdk: undefined });
+      const [state, setState] = React.useState({ phase: 'idle', dir: '', groups: [], jdk: undefined, expanded: [] });
 
       const load = React.useCallback(() => {
         if (sessionId === undefined || sessionId === null) {
-          setState({ phase: 'empty', dir: '', groups: [], jdk: undefined });
+          setState({ phase: 'empty', dir: '', groups: [], jdk: undefined, expanded: [] });
           return;
         }
         setState((current) => ({ ...current, phase: 'loading' }));
@@ -149,13 +149,30 @@ window.__ModuleLoader__.load({
           .then((data) => {
             const groups = Array.isArray(data?.groups)
               ? data.groups
-                  .map((group) => ({
-                    id: String(group?.id ?? ''),
-                    kind: ['go', 'maven', 'java', 'gradle'].includes(group?.kind) ? group.kind : 'npm',
-                    name: typeof group?.name === 'string' ? group.name : '',
-                    dir: typeof group?.dir === 'string' ? group.dir : '',
-                    scripts: Array.isArray(group?.scripts) ? sortScripts(group.scripts) : [],
-                  }))
+                  .map((group) => {
+                    const dir = typeof group?.dir === 'string' ? group.dir : '';
+                    const kind = ['go', 'maven', 'java', 'gradle'].includes(group?.kind)
+                      ? group.kind
+                      : 'npm';
+                    const rows = Array.isArray(group?.scripts)
+                      ? group.scripts.map((script) => ({
+                          ...script,
+                          // The tree, the pins and the variant all key off the
+                          // row's own directory; npm rows inherit the package's.
+                          dir: typeof script?.dir === 'string' ? script.dir : dir,
+                        }))
+                      : [];
+                    return {
+                      id: String(group?.id ?? ''),
+                      kind,
+                      name: typeof group?.name === 'string' ? group.name : '',
+                      dir,
+                      // Only npm scripts get the "dev/build/test/check" order.
+                      // A Maven lifecycle is a sequence the pom itself defines,
+                      // and re-sorting it by name put `clean` after `test`.
+                      scripts: kind === 'npm' ? sortScripts(rows) : rows,
+                    };
+                  })
                   .filter((group) => group.scripts.length > 0)
               : [];
             // The JDK picker's data is per workspace, not per script: the Host
@@ -165,15 +182,21 @@ window.__ModuleLoader__.load({
             const warnings = Array.isArray(data?.warnings)
               ? data.warnings.filter((warning) => typeof warning === 'string')
               : [];
+            const expanded = Array.isArray(data?.expanded)
+              ? data.expanded.filter((id) => typeof id === 'string')
+              : [];
             setState({
               phase: groups.length === 0 ? 'empty' : 'ready',
               dir: data?.dir ?? '',
               groups,
               jdk,
               warnings,
+              expanded,
             });
           })
-          .catch(() => setState({ phase: 'error', dir: '', groups: [], jdk: undefined, warnings: [] }));
+          .catch(() =>
+            setState({ phase: 'error', dir: '', groups: [], jdk: undefined, warnings: [], expanded: [] }),
+          );
       }, [sessionId]);
 
       React.useEffect(() => {
