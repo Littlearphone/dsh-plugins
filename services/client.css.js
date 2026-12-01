@@ -19,28 +19,29 @@ window.__ModuleLoader__.load({
 .dsh-svc-refresh{flex:none;box-sizing:border-box;height:26px;padding:0 9px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;cursor:pointer;}
 .dsh-svc-refresh:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);}
 .dsh-svc-note{flex:none;margin:0;padding:0 12px;font-size:10px;line-height:1.5;color:var(--dsw-alias-label-secondary);}
-/* A module heading is a control inside its section, not a full-bleed sticky bar:
-   nesting is drawn by the container around the module (see .dsh-svc-nest), so
-   the heading itself needs no indentation. */
-.dsh-svc-group{box-sizing:border-box;display:flex;flex:none;align-items:center;gap:5px;margin:0;padding:5px 6px;border:0;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;line-height:1.3;text-align:left;cursor:pointer;}
+/* A module heading is a folder row: the hairline under it is what separates the
+   heading from the rows it owns, so the list needs no guide line on the left.
+   Nesting is still drawn by the container: everything a module owns (rows,
+   submodules) lives inside .dsh-svc-nest, one step narrower than its parent. */
+.dsh-svc-group{box-sizing:border-box;display:flex;flex:none;align-items:center;gap:5px;margin:0;padding:5px 6px;border:0;border-bottom:1px solid var(--dsw-alias-border-l1);border-radius:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;line-height:1.3;text-align:left;cursor:pointer;}
 .dsh-svc-group:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2);}
 .dsh-svc-group.is-compact{padding:4px 7px;}
 /* A tool section is the outer axis of the list: which tool the rows belong to.
-   Inside it the module tree nests, so the two relationships stay separate. */
-.dsh-svc-tool{display:flex;flex:none;align-items:center;gap:6px;margin-top:4px;padding:12px 12px 2px;border-top:1px solid var(--dsw-alias-border-l1);font-size:10px;line-height:1.3;letter-spacing:.06em;text-transform:uppercase;color:var(--dsw-alias-label-tertiary);}
-.dsh-svc-tool.is-compact{margin-top:2px;padding:6px 7px 2px;}
+   The line sits under the section name, so the section heading and the module
+   headings use the same visual separator. */
+.dsh-svc-tool{display:flex;flex:none;align-items:center;gap:6px;margin-top:8px;padding:4px 12px 6px;border-bottom:1px solid var(--dsw-alias-border-l1);font-size:10px;line-height:1.3;letter-spacing:.06em;text-transform:uppercase;color:var(--dsw-alias-label-tertiary);}
+.dsh-svc-tool.is-compact{margin-top:4px;padding:4px 7px 5px;}
 .dsh-svc-tool-name{font-weight:600;}
 .dsh-svc-tool .dsh-svc-badge{width:16px;height:16px;border-radius:4px;}
 .dsh-svc-tool .dsh-svc-badge svg{width:10px;height:10px;}
 .dsh-svc-tool .dsh-svc-count{margin-left:auto;padding:0;background:transparent;font-size:10px;letter-spacing:0;text-transform:none;font-variant-numeric:tabular-nums;opacity:.8;}
-/* The section box, the module box and its guide-lined column. A module's rows
-   and submodules live inside .dsh-svc-nest, so they are narrower than the
-   panel and connected to their heading by the border on the left. Indentation
-   alone (full-width cards shifted by 12px) never read as containment. */
+/* The section box, the module box and its nested column. A module's rows and
+   submodules live inside .dsh-svc-nest, so they are narrower than the parent
+   and containment is visible without a guide line. */
 .dsh-svc-section{display:flex;flex:none;flex-direction:column;gap:4px;}
 .dsh-svc-section.is-compact{gap:1px;}
 .dsh-svc-node{display:flex;flex:none;flex-direction:column;gap:2px;}
-.dsh-svc-nest{display:flex;flex:none;flex-direction:column;gap:4px;margin-left:8px;padding-left:6px;border-left:1px solid var(--dsw-alias-border-l2);}
+.dsh-svc-nest{display:flex;flex:none;flex-direction:column;gap:4px;margin-left:8px;padding-left:6px;}
 .dsh-svc-nest.is-compact{gap:1px;margin-left:5px;padding-left:4px;}
 /* Every level of the tree is a column flex box; none of them may shrink its
    children (the same rule the panel list needs, see .dsh-svc-list > *). */
@@ -82,19 +83,19 @@ window.__ModuleLoader__.load({
 .dsh-svc-run-name{min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 /* Stop control mirrors the background-job stop button: a 20px square that turns
    red on hover, and expands into a labelled confirm while armed. */
-.dsh-svc-stop{flex:none;align-self:center;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:20px;height:20px;padding:0;border:.5px solid color-mix(in srgb,var(--dsw-alias-state-error-primary) 50%,transparent);border-radius:var(--dsw-radius-sm);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 10%,transparent);color:var(--dsw-alias-state-error-primary);font:inherit;font-size:11px;line-height:18px;cursor:pointer;}
+.dsh-svc-stop{flex:none;align-self:center;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:26px;height:26px;padding:0;border:.5px solid color-mix(in srgb,var(--dsw-alias-state-error-primary) 50%,transparent);border-radius:var(--dsw-radius-sm);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 10%,transparent);color:var(--dsw-alias-state-error-primary);font:inherit;font-size:11px;line-height:18px;cursor:pointer;}
 .dsh-svc-stop:hover,.dsh-svc-stop:focus-visible{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 70%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 18%,transparent);color:var(--dsw-alias-state-error-primary);}
 .dsh-svc-stop.is-armed,.dsh-svc-stop.is-armed:hover,.dsh-svc-stop.is-armed:focus-visible{width:auto;padding:0 7px;gap:4px;border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 60%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 24%,transparent);color:var(--dsw-alias-state-error-primary);}
 .dsh-svc-stop-label{white-space:nowrap;font-size:11px;line-height:18px;}
-.dsh-svc-stop svg{width:10px;height:10px;display:block;}
+.dsh-svc-stop svg{width:12px;height:12px;display:block;}
 /* Restart is the neutral twin of stop: same 20px control, but in the business
    colour because it ends one run only to start it again. It expands into a
    labelled confirm while armed, exactly like stop. */
-.dsh-svc-restart{flex:none;align-self:center;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:20px;height:20px;padding:0;border:.5px solid color-mix(in srgb,var(--dsw-alias-state-business-primary) 45%,transparent);border-radius:var(--dsw-radius-sm);background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 8%,transparent);color:var(--dsw-alias-state-business-primary);font:inherit;font-size:11px;line-height:18px;cursor:pointer;}
+.dsh-svc-restart{flex:none;align-self:center;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:26px;height:26px;padding:0;border:.5px solid color-mix(in srgb,var(--dsw-alias-state-business-primary) 45%,transparent);border-radius:var(--dsw-radius-sm);background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 8%,transparent);color:var(--dsw-alias-state-business-primary);font:inherit;font-size:11px;line-height:18px;cursor:pointer;}
 .dsh-svc-restart:hover,.dsh-svc-restart:focus-visible{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 70%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 16%,transparent);color:var(--dsw-alias-state-business-primary);}
 .dsh-svc-restart.is-armed,.dsh-svc-restart.is-armed:hover,.dsh-svc-restart.is-armed:focus-visible{width:auto;padding:0 7px;gap:4px;border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 65%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 22%,transparent);color:var(--dsw-alias-state-business-primary);}
 .dsh-svc-restart-label{white-space:nowrap;font-size:11px;line-height:18px;}
-.dsh-svc-restart svg{width:10px;height:10px;display:block;}
+.dsh-svc-restart svg{width:12px;height:12px;display:block;}
 .dsh-svc-stop:disabled,.dsh-svc-restart:disabled{opacity:.6;cursor:default;}
 .dsh-svc-drawer{display:flex;flex-direction:column;gap:4px;padding:6px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-2);}
 .dsh-svc-drawer-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:10px;color:var(--dsw-alias-label-secondary);}
@@ -110,16 +111,14 @@ window.__ModuleLoader__.load({
    bottom edge instead of the list scrolling — visible as soon as the workspace
    has more scripts than the sidebar is tall. */
 .dsh-svc-list > *{flex:none;}
-.dsh-svc-row{box-sizing:border-box;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:10px;row-gap:0;padding:10px 12px;border:0;border-radius:0;background:transparent;text-align:left;}
-.dsh-svc-row-text{display:flex;flex:1 1 auto;flex-direction:column;gap:3px;min-width:0;}
+.dsh-svc-row{box-sizing:border-box;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:8px;row-gap:0;padding:7px 10px;border:0;border-radius:0;background:transparent;text-align:left;}
+.dsh-svc-row-text{display:flex;flex:1 1 auto;flex-direction:column;gap:2px;min-width:0;}
 .dsh-svc-name-line{display:flex;align-items:center;gap:6px;min-width:0;}
 /* Where a pinned row lives, without spending a third line on it: the pinned
    area has no group heading, and a taller row than the one it was pinned
    from reads as a different kind of entry. */
 .dsh-svc-origin{min-width:0;max-width:48%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--dsh-font-family-code,monospace);font-size:10px;line-height:1.4;color:var(--dsw-alias-label-tertiary);}
 .dsh-svc-actions{display:flex;flex:none;align-items:center;gap:4px;margin-left:auto;}
-.dsh-svc-lastline{box-sizing:border-box;min-width:0;padding-left:6px;border-left:2px solid var(--dsw-alias-border-l2);font-family:var(--dsh-font-family-code,monospace);font-size:10px;line-height:1.4;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.dsh-svc-lastline::before{content:'↳ ';}
 .dsh-svc-row:hover{background:var(--dsw-alias-bg-layer-3);}
 /* One-shot flash when a toast opens the panel on a row. */
 .dsh-svc-row.is-focus{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 10%,transparent);}
@@ -195,8 +194,6 @@ select.dsh-svc-input:disabled{opacity:.55;}
 .dsh-svc-icon:hover{border-color:var(--dsw-alias-border-l3);color:var(--dsw-alias-label-primary);}
 .dsh-svc-icon svg{width:12px;height:12px;display:block;}
 .dsh-svc-name{font-size:12px;line-height:1.3;font-weight:500;}
-.dsh-svc-command{min-width:0;font-size:10px;line-height:1.4;color:var(--dsw-alias-label-secondary);font-family:var(--dsh-font-family-code,monospace);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.dsh-svc-command::before{content:'$ ';color:var(--dsw-alias-label-tertiary);}
 .dsh-svc-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:22px 0;font-size:11px;line-height:1.6;color:var(--dsw-alias-label-secondary);text-align:center;}
 .dsh-svc-spinner{width:16px;height:16px;border-radius:50%;border:2px solid var(--dsw-alias-border-l2);border-top-color:var(--dsw-alias-state-business-primary);animation:dsh-svc-spin .8s linear infinite;}
 .dsh-svc-spinner.is-small{width:10px;height:10px;border-width:1.5px;}
@@ -227,7 +224,6 @@ select.dsh-svc-input:disabled{opacity:.55;}
   .dsh-svc-item-line{display:flex;align-items:center;gap:6px;min-width:0;}
   .dsh-svc-item-line .dsh-svc-item-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   .dsh-svc-item-line .dsh-svc-chip{flex:none;}
-.dsh-svc-item-command{font-size:10px;line-height:1.3;color:var(--dsw-alias-label-secondary);font-family:var(--dsh-font-family-code,monospace);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .dsh-svc-menu-foot{flex:none;padding-top:2px;border-top:1px solid var(--dsw-alias-border-l1);}
 .dsh-svc-foot-button{box-sizing:border-box;width:100%;padding:5px 7px;border:0;border-radius:var(--dsw-radius-md);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;text-align:left;cursor:pointer;}
 .dsh-svc-foot-button:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);}

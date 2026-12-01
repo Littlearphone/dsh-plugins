@@ -19,8 +19,8 @@
  * visible at a glance instead of looking like full-width cards in a list. The
  * CSS comments therefore must not use backticks — they would close the CSS
  * template literal (see scripts/check.mjs, which now runs `createCss`). A
- * section's rows and modules also live inside the section's own guide column,
- * so a leaf never shares the section heading's full width.
+ * section's rows and modules also live inside the section's own column, and
+ * rows are one line (name + badges) so the list stays compact.
  * Lifecycle calls (`start`, `stop`, `restart`) go to the Host, which owns the
  * process and the launch descriptor a restart needs. Stop and restart are both
  * two-step: one click arms, the second confirms. Finished runs surface through
@@ -37,7 +37,7 @@ window.__ModuleLoader__.load({
     const NS = 'services';
     const ROUTE = '/services/list/';
     /** Shown on the refresh control so a stale page is recognisable at a glance. */
-    const BUILD = 'services 0.2.1';
+    const BUILD = 'services 0.2.2';
 
     const ZH = {
       'tab.title': '服务管理',

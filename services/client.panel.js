@@ -277,10 +277,6 @@ window.__ModuleLoader__.load({
                         )
                       : null,
                   ),
-                  h('span', { className: 'dsh-svc-command', key: 'command' }, script.command),
-                  service === undefined || service.lastLine === ''
-                    ? null
-                    : h('span', { className: 'dsh-svc-lastline', key: 'last' }, service.lastLine),
                 ),
                 h(
                   'span',

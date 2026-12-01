@@ -282,7 +282,6 @@ window.__ModuleLoader__.load({
                   h('span', { className: 'dsh-svc-item-name' }, script.name),
                   serviceChip(service),
                 ),
-                h('span', { className: 'dsh-svc-item-command' }, script.command),
               ),
               h(
                 'span',
