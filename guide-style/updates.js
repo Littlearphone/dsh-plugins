@@ -30,6 +30,11 @@
  * be exercised without a running Host.
  */
 
+import { execFile } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 /** The default package name of this bundle; a plugin never updates itself. */
 export const PACKAGE = '@local/guide-style';
 
@@ -205,6 +210,80 @@ export function rawManifestUrl(parsed, commit) {
     return `https://bitbucket.org/${parsed.owner}/${parsed.repo}/raw/${commit}/${file}`;
   }
   return undefined;
+}
+
+/**
+ * Run one Git command, as a promise of its stdout (or undefined on failure).
+ * @param run - the `execFile`-shaped function to call.
+ * @param args - Git arguments.
+ * @param cwd - the working directory for the command.
+ * @param timeoutMs - how long the command may take.
+ * @returns stdout, or undefined when Git failed.
+ */
+function runGit(run, args, cwd, timeoutMs) {
+  return new Promise((resolve) => {
+    run(
+      'git',
+      args,
+      { cwd, timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
+      (error, stdout) => {
+        resolve(error === null ? String(stdout) : undefined);
+      },
+    );
+  });
+}
+
+/**
+ * Read `package.json` at one commit through Git itself.
+ *
+ * The release check must not depend on a file host being reachable: on networks
+ * where `raw.githubusercontent.com` is blocked, `git ls-remote` still reaches
+ * the forge (it is the same transport the install used), so the manifest is read
+ * through that transport too — a shallow fetch of the one commit into a
+ * temporary bare repository, then `git show <commit>:<path>/package.json`.
+ * Calls are cached per commit, because several bundles usually share a repo.
+ *
+ * @param parsed - the parsed Git source.
+ * @param commit - the commit to read.
+ * @param options - `timeoutMs`, an optional `cache` Map, and an optional
+ *   `execFile` for tests.
+ * @returns the manifest, or undefined when it could not be read.
+ */
+export async function readCommitManifest(parsed, commit, options = {}) {
+  const timeoutMs = Number.isFinite(options.timeoutMs) ? options.timeoutMs : 15000;
+  const directory = String(parsed.path ?? '').replace(/^\/+|\/+$/g, '');
+  if (directory.split('/').some((part) => part === '..')) return undefined;
+  const file = `${directory === '' ? '' : directory + '/'}package.json`;
+  const cache = options.cache;
+  const key = `${parsed.url}#${commit}#${file}`;
+  if (cache !== undefined && cache.has(key)) return cache.get(key);
+  const run = options.execFile ?? execFile;
+  const cwd = await mkdtemp(join(tmpdir(), 'dsh-guide-manifest-'));
+  try {
+    if ((await runGit(run, ['init', '--bare', '--quiet'], cwd, timeoutMs)) === undefined) {
+      return undefined;
+    }
+    const fetched = await runGit(
+      run,
+      ['fetch', '--depth=1', '--no-tags', parsed.url, commit],
+      cwd,
+      timeoutMs,
+    );
+    if (fetched === undefined) return undefined;
+    const text = await runGit(run, ['show', `FETCH_HEAD:${file}`], cwd, timeoutMs);
+    if (text === undefined) return undefined;
+    const manifest = JSON.parse(text);
+    if (cache !== undefined) {
+      cache.set(key, manifest);
+      // A 30-minute check reads one entry per commit; a handful is plenty.
+      while (cache.size > 32) cache.delete(cache.keys().next().value);
+    }
+    return manifest;
+  } catch {
+    return undefined;
+  } finally {
+    await rm(cwd, { recursive: true, force: true }).catch(() => {});
+  }
 }
 
 /**

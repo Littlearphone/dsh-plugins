@@ -14,10 +14,13 @@
  * down with it.
  */
 import { execFile } from 'node:child_process';
-import { createUpdater, PACKAGE, rawManifestUrl } from './updates.js';
+import { createUpdater, PACKAGE, rawManifestUrl, readCommitManifest } from './updates.js';
 
 /** Both halves are needed: the manager to act, the web server to report. */
 export const inject = ['pluginManager', 'webServer'];
+
+/** Manifests already read, keyed by repo + commit + path; a check reads each once. */
+const manifestCache = new Map();
 
 /** Everything the profile patch may override, with the defaults in one place. */
 const DEFAULTS = {
@@ -55,13 +58,26 @@ function lsRemote(url, timeoutMs) {
 }
 
 /**
- * Read one commit's `package.json` from the package host, without cloning.
+ * Read one commit's `package.json`.
+ *
+ * Through Git first: `git ls-remote` already reached the forge to get the
+ * commit, so a shallow fetch of that commit uses the transport that is known to
+ * work (and the credentials/proxy Git is configured with). The raw file host is
+ * only a fallback — `raw.githubusercontent.com` is unreachable on networks
+ * where GitHub itself works, and a release check that gives up there reports
+ * "no update" forever.
+ *
  * @param parsed - the parsed Git source (`updates.js` decides the URL shape).
  * @param commit - the commit to read.
- * @param timeoutMs - how long the request may take.
+ * @param timeoutMs - how long the read may take.
  * @returns the parsed manifest, or undefined when it could not be read.
  */
 async function readManifest(parsed, commit, timeoutMs) {
+  const throughGit = await readCommitManifest(parsed, commit, {
+    timeoutMs,
+    cache: manifestCache,
+  });
+  if (throughGit !== undefined) return throughGit;
   const url = rawManifestUrl(parsed, commit);
   if (url === undefined) return undefined;
   try {

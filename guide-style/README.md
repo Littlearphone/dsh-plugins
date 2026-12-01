@@ -53,6 +53,16 @@ DSH 自带**更新这个操作**（`pluginManager.listVersions` / `updateBundle`
    - **git（没固定 commit）**：只有版本号更大时，`removeBundle` + `installBundle` 换成 pin 到当前远端 HEAD 的同一地址，**一次之后它就走上面那条**；
 3. 其余的一律跳过并记原因：`link:` 装法（DSH 加载的就是那个目录，没有包可换）、Official 包、带插件管理的包。
 
+**读远端 `package.json` 先走 Git**：`git ls-remote` 已经能到达仓库（装的时候用的同一条通道，
+凭据/代理也是 Git 自己的配置），所以调度器用一个浅 `fetch` 把那个 commit 拉进临时裸仓库，
+再 `git show <commit>:<path>/package.json`。`raw.githubusercontent.com` 只作为兜底——在
+`github.com` 可达而 `raw.githubusercontent.com` 被墙的网络里，只读 raw 会让每个 Git 安装
+永远停在 `unavailable` / `could not read the remote manifest`，看起来就是"检测不到更新"，
+而同一台机器上 registry 上的插件照常更新。
+
+> 更新器**不更新自己**（`@local/guide-style` 在清单里被标记为 self）。所以改的是更新器本身时，
+> 已经装着的机器必须手动重装一次 guide-style 才会生效；之后的插件更新才由新版调度器接管。
+
 **两个必须知道的约束**（都是 DSH 的规则，不是这里的实现选择）：
 
 - `updateBundle` 要求目标版本**严格大于**已装版本（semver）。所以，**发布时要把 `package.json` 的 version 升上去**，否则只会报 "newer commit, same version"。

@@ -81,9 +81,11 @@ async function checkCssChunk(plugin, file) {
 
 let failed = 0;
 for (const plugin of PLUGINS) {
-  // Every bundle, including the package-local chunks (`client.<name>.js`).
+  // Every JavaScript file in the bundle: the entry, the package-local client
+  // chunks (`client.<name>.js`), and the Host modules they import (`updates.js`,
+  // `discover.js`, …) — a syntax error in an imported module is just as fatal.
   const files = (await readdir(join(ROOT, plugin)))
-    .filter((name) => name === 'index.js' || /^client(\.[\w-]+)*\.js$/.test(name))
+    .filter((name) => name.endsWith('.js'))
     .sort();
   for (const file of files) {
     const target = join(ROOT, plugin, file);
