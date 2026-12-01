@@ -454,6 +454,27 @@ window.__ModuleLoader__.load({
             : loaded
               ? String(labels?.waiting ?? '')
               : String(labels?.reading ?? '');
+
+      /**
+       * A log opens on its newest line: the reason to open it is usually "what
+       * did it just say". The view follows the tail while the reader stays at
+       * the bottom; scrolling up pauses that follow, so reading history is not
+       * interrupted by the next poll, and scrolling back down resumes it.
+       */
+      const bodyRef = React.useRef(null);
+      const followRef = React.useRef(true);
+      React.useEffect(() => {
+        const node = bodyRef.current;
+        if (node === null || followRef.current !== true) return;
+        node.scrollTop = node.scrollHeight;
+      }, [body, wrap]);
+      const onBodyScroll = () => {
+        const node = bodyRef.current;
+        if (node === null) return;
+        const distance = node.scrollHeight - node.scrollTop - node.clientHeight;
+        followRef.current = distance < 24;
+      };
+
       // A log card, not another list row: its own bordered frame, a header band
       // that carries the title and the run state, then the scrolling body.
       return h(
@@ -510,7 +531,11 @@ window.__ModuleLoader__.load({
             labels?.state === undefined ? '' : ' · ' + String(labels.state),
           ),
         ),
-        h('pre', { className: 'dsh-svc-log-body' + (wrap ? ' is-wrap' : '') }, body),
+        h('pre', {
+          ref: bodyRef,
+          className: 'dsh-svc-log-body' + (wrap ? ' is-wrap' : ''),
+          onScroll: onBodyScroll,
+        }, body),
       );
     }
 

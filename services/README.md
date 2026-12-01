@@ -121,6 +121,8 @@ Invoke-WebRequest http://127.0.0.1:63428/services/list/session-<uuid> -UseBasicP
   宽度逐级收窄；不用左侧竖线，靠“标题横线 + 收窄”表达层级，避免一堆竖线把窄侧栏切碎；
 - **行只有一行**：显示脚本名（以及运行状态、固定等标记），完整命令在 `title` 里；最近一行日志不再常显，
   点行首的展开按钮才出现日志面板。一行约 42px，一屏能看到十几个脚本；
+- **日志默认停在最新一行**：展开时滚到底部并跟随新输出；往上滚就暂停跟随（读历史不会被下一次轮询打断），
+  再滚回底部自动恢复；
 - **按钮统一 26px**：开始、停止、重启这些带颜色的按钮和固定、编辑、展开一样大，不再出现“彩色按钮小一圈”。
 
 行的身份是 `(dir, name)`：`scripts[].dir` 是行所属的目录（npm 是包目录，Maven 是 pom 目录，
@@ -382,7 +384,7 @@ dsh --profile web plugin install "github:Littlearphone/dsh-plugins#path:/service
 ```
 
 或用 `plugin_manager` 的 `install_bundle`，目标传上面两种字符串之一。
-以上两种写法都实测装成过（`application: applied`，当前版本 0.2.2）。
+以上两种写法都实测装成过（`application: applied`，当前版本 0.2.3）。
 
 ## 运行结束提示（toast）
 
@@ -489,7 +491,7 @@ Host 半侧按职责拆开（普通 ESM，`import` 直接引）：
 | `client.data.js` | 355 | 运行时识别、图标、分区 + 模块树（`buildSections`）与排序 |
 | `client.css.js` | 278 | 两张样式表 |
 | `client.store.js` | 325 | store、emit、取数 hook、完成的运行、toast 队列 |
-| `client.editor.js` | 525 | 按脚本类型变的启动配置卡片、输出视图 |
+| `client.editor.js` | 550 | 按脚本类型变的启动配置卡片、输出视图（日志跟随底部） |
 | `client.actions.js` | 533 | 固定、启动、分区/节点标题、菜单项、两步确认按钮 |
 | `client.panel.js` | 598 | 侧栏面板：分区 + 模块树的渲染与标题 |
 | `client.menu.js` | 281 | 头部入口与下拉覆盖层（同一套分区 + 树） |
