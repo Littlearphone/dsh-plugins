@@ -19,12 +19,12 @@ window.__ModuleLoader__.load({
 .dsh-svc-refresh{flex:none;box-sizing:border-box;height:26px;padding:0 9px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;cursor:pointer;}
 .dsh-svc-refresh:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);}
 .dsh-svc-note{flex:none;margin:0;padding:0 12px;font-size:10px;line-height:1.5;color:var(--dsw-alias-label-secondary);}
-/* A group heading is a sticky bar: it stays pinned while its own scripts scroll
-   under it, and clicking it collapses the group. Negative inline margins let it
-   span the list's padding so nothing shows through beside the label. */
-.dsh-svc-group{position:sticky;top:-2px;z-index:2;box-sizing:border-box;display:flex;flex:none;align-items:center;gap:5px;margin:0 -12px;padding:6px 12px;border:0;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;line-height:1.3;text-align:left;cursor:pointer;}
+/* A module heading is a control inside its section, not a full-bleed sticky bar:
+   nesting is drawn by the container around the module (see .dsh-svc-nest), so
+   the heading itself needs no indentation. */
+.dsh-svc-group{box-sizing:border-box;display:flex;flex:none;align-items:center;gap:5px;margin:0;padding:5px 6px;border:0;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;line-height:1.3;text-align:left;cursor:pointer;}
 .dsh-svc-group:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2);}
-.dsh-svc-group.is-compact{margin:0;padding:4px 7px;border-bottom:0;border-radius:var(--dsw-radius-sm);}
+.dsh-svc-group.is-compact{padding:4px 7px;}
 /* A tool section is the outer axis of the list: which tool the rows belong to.
    Inside it the module tree nests, so the two relationships stay separate. */
 .dsh-svc-tool{display:flex;flex:none;align-items:center;gap:6px;margin-top:4px;padding:12px 12px 2px;border-top:1px solid var(--dsw-alias-border-l1);font-size:10px;line-height:1.3;letter-spacing:.06em;text-transform:uppercase;color:var(--dsw-alias-label-tertiary);}
@@ -33,7 +33,18 @@ window.__ModuleLoader__.load({
 .dsh-svc-tool .dsh-svc-badge{width:16px;height:16px;border-radius:4px;}
 .dsh-svc-tool .dsh-svc-badge svg{width:10px;height:10px;}
 .dsh-svc-tool .dsh-svc-count{margin-left:auto;padding:0;background:transparent;font-size:10px;letter-spacing:0;text-transform:none;font-variant-numeric:tabular-nums;opacity:.8;}
-.dsh-svc-group.is-nested{position:static;margin:0;padding-top:4px;padding-bottom:4px;border-bottom:0;border-radius:var(--dsw-radius-sm);}
+/* The section box, the module box and its guide-lined column. A module's rows
+   and submodules live inside .dsh-svc-nest, so they are narrower than the
+   panel and connected to their heading by the border on the left. Indentation
+   alone (full-width cards shifted by 12px) never read as containment. */
+.dsh-svc-section{display:flex;flex:none;flex-direction:column;gap:4px;}
+.dsh-svc-section.is-compact{gap:1px;}
+.dsh-svc-node{display:flex;flex:none;flex-direction:column;gap:2px;}
+.dsh-svc-nest{display:flex;flex:none;flex-direction:column;gap:4px;margin-left:8px;padding-left:6px;border-left:1px solid var(--dsw-alias-border-l2);}
+.dsh-svc-nest.is-compact{gap:1px;margin-left:5px;padding-left:4px;}
+/* Every level of the tree is a column flex box; none of them may shrink its
+   children (the same rule the panel list needs, see .dsh-svc-list > *). */
+.dsh-svc-section > *,.dsh-svc-node > *,.dsh-svc-nest > *{flex:none;}
 .dsh-svc-group-module{min-width:0;font-size:10px;line-height:1.3;font-family:var(--dsh-font-family-code,monospace);opacity:.75;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .dsh-svc-group.is-compact:hover{background:var(--dsw-alias-interactive-bg-hover);}
 .dsh-svc-chevron{flex:none;width:10px;height:10px;transition:transform .15s ease;}

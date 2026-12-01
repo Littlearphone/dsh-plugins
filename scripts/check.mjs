@@ -51,6 +51,34 @@ async function bomFiles(dir, found = []) {
   return found;
 }
 
+/** A CSS chunk must actually produce its stylesheet, not just parse. */
+async function checkCssChunk(plugin, file) {
+  const source = await readFile(join(ROOT, plugin, file), 'utf8');
+  let chunk;
+  const window = {
+    __ModuleLoader__: {
+      load: (entry) => {
+        chunk = entry.factory((name) => {
+          if (name === 'react') return { createElement: () => null };
+          throw new Error('a CSS chunk must not require ' + name);
+        });
+      },
+    },
+  };
+  new Function('window', source)(window);
+  if (typeof chunk?.createCss !== 'function') return;
+  const created = chunk.createCss({ t: (key) => key });
+  if (typeof created?.CSS !== 'string' || created.CSS.trim() === '') {
+    throw new Error('createCss returned no CSS');
+  }
+  // A backtick inside the CSS template closes it early: the chunk still parses,
+  // but the factory throws a ReferenceError at load time and every surface that
+  // uses the stylesheet renders "加载失败" instead. Catch it here.
+  if (!/\.dsh-svc-[a-z]/.test(created.CSS)) {
+    throw new Error('createCss returned a stylesheet with no rules');
+  }
+}
+
 let failed = 0;
 for (const plugin of PLUGINS) {
   // Every bundle, including the package-local chunks (`client.<name>.js`).
@@ -65,6 +93,16 @@ for (const plugin of PLUGINS) {
     } else {
       failed += 1;
       console.error(`fail ${plugin}/${file}`);
+      continue;
+    }
+    if (/\.css\.js$/.test(file)) {
+      try {
+        await checkCssChunk(plugin, file);
+        console.log(`ok   ${plugin}/${file} createCss`);
+      } catch (error) {
+        failed += 1;
+        console.error(`fail ${plugin}/${file} createCss: ${error.message}`);
+      }
     }
   }
   try {

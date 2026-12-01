@@ -100,19 +100,13 @@ window.__ModuleLoader__.load({
          */
         function nodeHeading(node, options) {
           const { compact, open, toggle } = options;
-          const indent = Math.max(0, node.depth - 1) * 12;
           const modules = [...node.modules];
           return h(
             'button',
             {
               key: 'node-' + node.id,
               type: 'button',
-              className:
-                'dsh-svc-group' +
-                (compact ? ' is-compact' : '') +
-                (open ? ' is-open' : '') +
-                (node.depth > 1 ? ' is-nested' : ''),
-              style: indent === 0 ? undefined : { paddingLeft: (compact ? 7 : 12) + indent },
+              className: 'dsh-svc-group' + (compact ? ' is-compact' : '') + (open ? ' is-open' : ''),
               title: node.path,
               'aria-expanded': open ? 'true' : 'false',
               'data-svc-node': node.id,
@@ -239,10 +233,12 @@ window.__ModuleLoader__.load({
 
         /**
          * Rows of the dropdown: the same sections-and-modules list as the panel.
-         * The row text is inert: a running service exposes restart and stop here
-         * (each with the same two-step confirm as the panel), while an idle one
-         * exposes start — so the common action needs no detour through the panel,
-         * and a stray click cannot start anything.
+         * A module's rows are wrapped in the same guide-lined column, so the
+         * dropdown shows containment too, not just a small left offset. The row
+         * text is inert: a running service exposes restart and stop here (each
+         * with the same two-step confirm as the panel), while an idle one exposes
+         * start — so the common action needs no detour through the panel, and a
+         * stray click cannot start anything.
          */
         function menuItems(
           sections,
@@ -259,7 +255,7 @@ window.__ModuleLoader__.load({
           const nodes = [];
           const searching = String(query ?? '').trim() !== '';
           let seq = 0;
-          const emitRow = (row, depth) => {
+          const rowEl = (row) => {
             const { group, script } = row;
             seq += 1;
             const service = runningByCommand.get(
@@ -267,96 +263,112 @@ window.__ModuleLoader__.load({
             );
             const running = service !== undefined && service.state === 'running';
             const runningId = running ? service.id : undefined;
-            nodes.push(
+            return h(
+              'div',
+              {
+                key: 'item-' + seq,
+                className: 'dsh-svc-item' + (running ? ' is-running' : ''),
+                title: script.command,
+              },
+              RuntimeBadge(script, 'badge'),
               h(
-                'div',
-                {
-                  key: 'item-' + seq,
-                  className: 'dsh-svc-item' + (running ? ' is-running' : ''),
-                  style: depth === 0 ? undefined : { paddingLeft: 7 + depth * 12 },
-                  title: script.command,
-                },
-                RuntimeBadge(script, 'badge'),
+                'span',
+                { className: 'dsh-svc-item-text', key: 'text' },
+                // The chip rides the title line: as a row-level flex item it
+                // would eat width the command needs for its path.
                 h(
                   'span',
-                  { className: 'dsh-svc-item-text', key: 'text' },
-                  // The chip rides the title line: as a row-level flex item it
-                  // would eat width the command needs for its path.
-                  h(
-                    'span',
-                    { className: 'dsh-svc-item-line' },
-                    h('span', { className: 'dsh-svc-item-name' }, script.name),
-                    serviceChip(service),
-                  ),
-                  h('span', { className: 'dsh-svc-item-command' }, script.command),
+                  { className: 'dsh-svc-item-line' },
+                  h('span', { className: 'dsh-svc-item-name' }, script.name),
+                  serviceChip(service),
                 ),
-                h(
-                  'span',
-                  { className: 'dsh-svc-actions', key: 'actions' },
-                  running
-                    ? [
-                        armedActionButton({
-                          key: 'restart',
-                          kind: 'restart',
-                          armed,
-                          armKey: 'restart:' + runningId,
-                          idle: t('run.restart'),
-                          confirm: t('run.confirmRestart'),
-                          onArm: arm,
-                          onConfirm: () => {
-                            disarm();
-                            void restartService(runningId);
-                          },
-                        }),
-                        armedActionButton({
-                          key: 'stop',
-                          kind: 'stop',
-                          armed,
-                          armKey: 'stop:' + runningId,
-                          idle: t('run.stop'),
-                          confirm: t('run.confirmStop'),
-                          onArm: arm,
-                          onConfirm: () => {
-                            disarm();
-                            void stopService(runningId);
-                          },
-                        }),
-                      ]
-                    : h(
-                        'button',
-                        {
-                          key: 'start',
-                          type: 'button',
-                          className: 'dsh-svc-icon is-start',
-                          title: t('run.start'),
-                          'aria-label': t('run.start'),
-                          onClick: () => {
-                            void launch(script, group.dir, group.kind);
-                          },
+                h('span', { className: 'dsh-svc-item-command' }, script.command),
+              ),
+              h(
+                'span',
+                { className: 'dsh-svc-actions', key: 'actions' },
+                running
+                  ? [
+                      armedActionButton({
+                        key: 'restart',
+                        kind: 'restart',
+                        armed,
+                        armKey: 'restart:' + runningId,
+                        idle: t('run.restart'),
+                        confirm: t('run.confirmRestart'),
+                        onArm: arm,
+                        onConfirm: () => {
+                          disarm();
+                          void restartService(runningId);
                         },
-                        h(
-                          'svg',
-                          { viewBox: '0 0 16 16', 'aria-hidden': true },
-                          h('path', { d: 'M5.5 3.5 12 8l-6.5 4.5z', fill: 'currentColor' }),
-                        ),
+                      }),
+                      armedActionButton({
+                        key: 'stop',
+                        kind: 'stop',
+                        armed,
+                        armKey: 'stop:' + runningId,
+                        idle: t('run.stop'),
+                        confirm: t('run.confirmStop'),
+                        onArm: arm,
+                        onConfirm: () => {
+                          disarm();
+                          void stopService(runningId);
+                        },
+                      }),
+                    ]
+                  : h(
+                      'button',
+                      {
+                        key: 'start',
+                        type: 'button',
+                        className: 'dsh-svc-icon is-start',
+                        title: t('run.start'),
+                        'aria-label': t('run.start'),
+                        onClick: () => {
+                          void launch(script, group.dir, group.kind);
+                        },
+                      },
+                      h(
+                        'svg',
+                        { viewBox: '0 0 16 16', 'aria-hidden': true },
+                        h('path', { d: 'M5.5 3.5 12 8l-6.5 4.5z', fill: 'currentColor' }),
                       ),
-                ),
+                    ),
               ),
             );
           };
-          const walk = (section, node) => {
+          const nodeEl = (node) => {
             const open = searching || expanded.has(node.id);
-            nodes.push(nodeHeading(node, { compact: true, open, toggle }));
-            if (!open) return;
-            for (const row of node.rows) emitRow(row, node.depth);
-            for (const child of node.children) walk(section, child);
+            return h(
+              'div',
+              { key: 'node-wrap-' + node.id, className: 'dsh-svc-node', 'data-svc-node': node.id },
+              nodeHeading(node, { compact: true, open, toggle }),
+              open
+                ? h(
+                    'div',
+                    { className: 'dsh-svc-nest is-compact' },
+                    node.rows.map(rowEl),
+                    node.children.map(nodeEl),
+                  )
+                : null,
+            );
           };
           for (const section of sections) {
-            nodes.push(sectionHeading(section, true));
-            // The section's own rows (workspace-root scripts, the root pom's
-            // lifecycle) come before the first module node.
-            for (const row of section.root.rows) emitRow(row, 0);
-            for (const child of section.root.children) walk(section, child);
+            nodes.push(
+              h(
+                'div',
+                { key: 'section-' + section.kind, className: 'dsh-svc-section is-compact' },
+                sectionHeading(section, true),
+                // Same containment as the panel: a section's rows and modules
+                // live inside its guide-lined column.
+                h(
+                  'div',
+                  { className: 'dsh-svc-nest is-compact' },
+                  section.root.rows.map(rowEl),
+                  section.root.children.map(nodeEl),
+                ),
+              ),
+            );
           }
           return nodes;
         }

@@ -118,7 +118,7 @@ window.__ModuleLoader__.load({
             if (changed) setPending(next);
           }, [services]);
 
-          const rowFor = (group, script, index, showPath, instance, indent = 0) => {
+          const rowFor = (group, script, index, showPath, instance) => {
             // A row's identity is its own directory, not the group's: two Maven
             // modules both offer `package`, and a Go program is one module's row.
             const rowDir = String(script.dir ?? group.dir ?? '');
@@ -239,9 +239,6 @@ window.__ModuleLoader__.load({
                   (script.overridden === true ? ' is-overridden' : '') +
                   (flashKey === key ? ' is-focus' : '') +
                   (editKey === rowKey ? ' is-open' : ''),
-                // Nested rows step in with their node, so a module's rows read as
-                // belonging to it rather than as siblings of the whole workspace.
-                style: indent === 0 ? undefined : { marginLeft: indent },
               },
               h(
                 'div',
@@ -485,10 +482,11 @@ window.__ModuleLoader__.load({
               });
             }
 
-            // The list has two axes: a section per tool (npm / Go / Maven / …) and,
-            // inside each, a module tree (rows hang under the directory that owns
-            // them, and directories nest). The filter rebuilds both from the
-            // matching rows only, so untouched modules and empty sections vanish.
+            // The list has two axes: a section per kind of command (npm / Go /
+            // Maven / …) and, inside each, a module tree. The nesting is a real
+            // container, not just an indent: a module's rows live in a boxed,
+            // guide-lined column, so a leaf is visibly *inside* its module
+            // instead of being another full-width card at the section level.
             const needle = query.trim().toLowerCase();
             const matches = (script) =>
               needle === '' ||
@@ -498,32 +496,44 @@ window.__ModuleLoader__.load({
               .map((group) => ({ ...group, scripts: group.scripts.filter(matches) }))
               .filter((group) => group.scripts.length > 0);
             const toolSections = buildSections(visibleGroups);
-            const walk = (node) => {
+            const renderNode = (node) => {
               const open = needle !== '' || expandedNodes.has(node.id);
-              sections.push(nodeHeading(node, { compact: false, open, toggle: toggleNode }));
-              if (!open) return;
-              node.rows.forEach((row, index) => {
-                sections.push(
-                  rowFor(
-                    row.group,
-                    row.script,
-                    node.id + '-' + index,
-                    false,
-                    'group',
-                    node.depth * 12,
-                  ),
-                );
-              });
-              for (const child of node.children) walk(child);
+              return h(
+                'div',
+                { className: 'dsh-svc-node', key: 'node-wrap-' + node.id, 'data-svc-node': node.id },
+                nodeHeading(node, { compact: false, open, toggle: toggleNode }),
+                open
+                  ? h(
+                      'div',
+                      { className: 'dsh-svc-nest' },
+                      node.rows.map((row, index) =>
+                        rowFor(row.group, row.script, node.id + '-' + index, false, 'group'),
+                      ),
+                      node.children.map(renderNode),
+                    )
+                  : null,
+              );
             };
             for (const section of toolSections) {
-              sections.push(sectionHeading(section, false));
-              // The section's own rows (workspace-root scripts, the root pom's
-              // lifecycle) come before the first module node.
-              section.root.rows.forEach((row, index) => {
-                sections.push(rowFor(row.group, row.script, section.kind + '-' + index, false, 'group', 0));
-              });
-              for (const child of section.root.children) walk(child);
+              sections.push(
+                h(
+                  'div',
+                  { className: 'dsh-svc-section', key: 'section-' + section.kind },
+                  sectionHeading(section, false),
+                  // Everything in a section — its own rows and its modules — is
+                  // inside the section's guide-lined column, so no leaf sits at
+                  // the section heading's level and "full width" never competes
+                  // with an indented heading.
+                  h(
+                    'div',
+                    { className: 'dsh-svc-nest' },
+                    section.root.rows.map((row, index) =>
+                      rowFor(row.group, row.script, section.kind + '-' + index, false, 'group'),
+                    ),
+                    section.root.children.map(renderNode),
+                  ),
+                ),
+              );
             }
             if (needle !== '' && toolSections.length === 0 && pinned.length === 0) {
               sections.push(h('div', { className: 'dsh-svc-empty', key: 'no-match' }, t('menu.noMatch')));

@@ -116,7 +116,9 @@ Invoke-WebRequest http://127.0.0.1:63428/services/list/session-<uuid> -UseBasicP
 - **展开状态持久化**：存在 `.dsh/services.json` 的 `ui.expanded`，节点 id 是 `分区:目录`
   （`go:tools/ring`）——同一个目录可以在 Go 分区里展开、在 npm 分区里收起；
 - **搜索自动展开**：命中行所在的整条路径（以及它所属分区）都显示，不匹配的行、节点、分区消失；
-- **行随节点缩进**：子节点的标题与它的行一起往右让一档，层级一眼可见。
+- **包含关系用容器画出来，不只是缩进**：每个分区有一条竖线，分区的直属行和模块标题都在它右边；
+  模块再套一层竖线，模块的行比分区直属行更窄。叶子永远比它的父级窄一档，不会出现
+  "标题缩进了、服务项还是整宽"的错位（这正是 2026-12 之前那版看起来不像树的原因）。
 
 行的身份是 `(dir, name)`：`scripts[].dir` 是行所属的目录（npm 是包目录，Maven 是 pom 目录，
 Go 是模块目录），pin、启动变体、「最近启动」都按它存。旧版把所有 Maven 行放在 `dir: ""` 下，
@@ -377,7 +379,7 @@ dsh --profile web plugin install "github:Littlearphone/dsh-plugins#path:/service
 ```
 
 或用 `plugin_manager` 的 `install_bundle`，目标传上面两种字符串之一。
-以上两种写法都实测装成过（`application: applied`，当前版本 0.2.0）。
+以上两种写法都实测装成过（`application: applied`，当前版本 0.2.1）。
 
 ## 运行结束提示（toast）
 
@@ -476,17 +478,17 @@ Host 半侧按职责拆开（普通 ESM，`import` 直接引）：
 依赖是单向的：`config → discover → processes → routes → index`；`discover → download → jdk`，
 `routes → download`。
 
-客户端半侧拆成入口 + 9 个包内 chunk，最大 592 行：
+客户端半侧拆成入口 + 9 个包内 chunk，最大 602 行：
 
 | 文件 | 行数 | 职责 |
 |---|---|---|
-| `client.js` | 446 | 入口：locale、注册、chunk 装载与拼装 |
+| `client.js` | 453 | 入口：locale、注册、chunk 装载与拼装 |
 | `client.data.js` | 355 | 运行时识别、图标、分区 + 模块树（`buildSections`）与排序 |
-| `client.css.js` | 271 | 两张样式表 |
+| `client.css.js` | 282 | 两张样式表 |
 | `client.store.js` | 325 | store、emit、取数 hook、完成的运行、toast 队列 |
 | `client.editor.js` | 525 | 按脚本类型变的启动配置卡片、输出视图 |
-| `client.actions.js` | 522 | 固定、启动、分区/节点标题、菜单项、两步确认按钮 |
-| `client.panel.js` | 592 | 侧栏面板：分区 + 模块树的渲染与标题 |
+| `client.actions.js` | 534 | 固定、启动、分区/节点标题、菜单项、两步确认按钮 |
+| `client.panel.js` | 602 | 侧栏面板：分区 + 模块树的渲染与标题 |
 | `client.menu.js` | 281 | 头部入口与下拉覆盖层（同一套分区 + 树） |
 | `client.toast.js` | 108 | 执行结束的右下角 toast |
 | `client.download.js` | 246 | 下载 JDK / Maven 的安装面板与轮询 |
@@ -500,8 +502,9 @@ Host 半侧按职责拆开（普通 ESM，`import` 直接引）：
 2. **chunk 的 rev 跟着入口走**。只改 chunk 不改入口，`?rev=` 不变，浏览器继续用旧
    chunk；改 chunk 时必须同时动一下入口，否则测的是旧代码。
 
-验证：`node scripts/check.mjs` + `scripts/ui-probe.mjs`（下拉列出脚本、面板打开、
-15 张看板卡不受影响）。
+验证：`node scripts/check.mjs`（语法、BOM，并且对每个 CSS chunk 真的执行一次 `createCss`——
+CSS 模板里混进反引号时语法仍然合法，但工厂会抛 `ReferenceError`，界面只会显示"加载失败"）+
+`scripts/ui-probe.mjs`（下拉列出脚本、面板打开、15 张看板卡不受影响）。
 
 ## 已知取舍
 
