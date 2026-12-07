@@ -10,15 +10,19 @@
  *    installed one; the newest stable, bundle-declaring, DSH-compatible one is
  *    installed through `updateBundle`.
  *  - `git` — a Git copy publishes no version list, so the remote HEAD is
- *    resolved with `git ls-remote`, its `package.json` is read at that commit,
- *    and `updateBundle` gets the saved spec re-pinned to the new commit. That
- *    only works when the commit also raised the manifest version, because
- *    `updateBundle` refuses anything not strictly newer (semver).
+ *    resolved with `git ls-remote`. By default (`gitStrategy: 'commit'`) a new
+ *    commit that touches the package directory *is* the update: the copy is
+ *    removed and installed again pinned to that commit — no version bump and no
+ *    manifest read. The directory is compared first, so a commit for a sibling
+ *    package in the same repository does not reinstall this one (a reinstall
+ *    disposes the plugin and whatever it manages).
  *  - `git` without a pinned commit — the plain `github:owner/repo#path:/sub`
  *    form a one-line install records. DSH refuses to replace that at all, so
- *    the first newer release is installed here as a removal plus an install of
- *    the same address pinned to the commit just read; after that one
- *    conversion the copy is an ordinary pinned Git copy.
+ *    the same removal plus install pins it to the commit just read; after that
+ *    one conversion the copy is an ordinary pinned Git copy.
+ *  - `gitStrategy: 'version'` keeps the older rule: read the manifest at the
+ *    remote commit and let `updateBundle` replace the copy only when it
+ *    declares a strictly newer version.
  *
  * Everything else — a `link:` copy, an Official bundle, a bundle that carries
  * plugin management — is reported as skipped: DSH cannot replace it, and
@@ -287,6 +291,86 @@ export async function readCommitManifest(parsed, commit, options = {}) {
 }
 
 /**
+ * Run Git for its exit status: 0 means "success", 1 means "differences".
+ * @param run - the `execFile`-shaped function to call.
+ * @param args - Git arguments.
+ * @param cwd - the working directory for the command.
+ * @param timeoutMs - how long the command may take.
+ * @returns the exit code (undefined when Git could not run at all).
+ */
+function runGitCode(run, args, cwd, timeoutMs) {
+  return new Promise((resolve) => {
+    run(
+      'git',
+      args,
+      { cwd, timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
+      (error) => {
+        if (error === null) resolve(0);
+        else resolve(typeof error.code === 'number' ? error.code : undefined);
+      },
+    );
+  });
+}
+
+/**
+ * Whether a package directory differs between two commits.
+ *
+ * A repository can host several bundles: a commit that only touches
+ * `services/` must not reinstall `task-board/` (a reinstall disposes the
+ * running plugin and with it any process it manages). The comparison fetches
+ * the two commits shallowly — the same transport as `ls-remote` — and asks Git
+ * whether that one directory changed.
+ *
+ * @param parsed - the parsed Git source (its `path` is the package directory).
+ * @param from - the installed commit.
+ * @param to - the remote commit.
+ * @param options - `timeoutMs`, an optional `cache` Map, and an optional
+ *   `execFile` for tests.
+ * @returns false when the directory is identical, true when it differs, or
+ *   undefined when Git could not tell.
+ */
+export async function directoryChanged(parsed, from, to, options = {}) {
+  if (from === to) return false;
+  const timeoutMs = Number.isFinite(options.timeoutMs) ? options.timeoutMs : 15000;
+  const directory = String(parsed.path ?? '').replace(/^\/+|\/+$/g, '');
+  if (directory.split('/').some((part) => part === '..')) return undefined;
+  const key = `${parsed.url}#${from}..${to}#${directory}`;
+  const cache = options.cache;
+  if (cache !== undefined && cache.has(key)) return cache.get(key);
+  const run = options.execFile ?? execFile;
+  const cwd = await mkdtemp(join(tmpdir(), 'dsh-guide-diff-'));
+  try {
+    if ((await runGitCode(run, ['init', '--bare', '--quiet'], cwd, timeoutMs)) !== 0) {
+      return undefined;
+    }
+    for (const commit of [from, to]) {
+      const fetched = await runGitCode(
+        run,
+        ['fetch', '--depth=1', '--no-tags', parsed.url, commit],
+        cwd,
+        timeoutMs,
+      );
+      if (fetched !== 0) return undefined;
+    }
+    const code = await runGitCode(
+      run,
+      ['diff', '--quiet', from, to, '--', directory === '' ? '.' : directory],
+      cwd,
+      timeoutMs,
+    );
+    if (code !== 0 && code !== 1) return undefined;
+    const answer = code === 1;
+    if (cache !== undefined) {
+      cache.set(key, answer);
+      while (cache.size > 64) cache.delete(cache.keys().next().value);
+    }
+    return answer;
+  } finally {
+    await rm(cwd, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+/**
  * Why a bundle cannot be replaced at all, before any network call.
  * @param bundle - one `listBundles` row.
  * @param ownName - this plugin's package name, which it never replaces.
@@ -344,6 +428,7 @@ export function createUpdater(options) {
   const enabled = settings.enabled !== false;
   const apply = settings.apply !== 'notify';
   const allowPrerelease = settings.prerelease === true;
+  const gitStrategy = settings.gitStrategy === 'version' ? 'version' : 'commit';
   const intervalMinutes = Number.isFinite(settings.intervalMinutes) && settings.intervalMinutes >= 1
     ? settings.intervalMinutes
     : 30;
@@ -356,6 +441,9 @@ export function createUpdater(options) {
     plugins: [],
     lastRun: null,
   };
+
+  /** Directory comparisons already made, so one check fetches each commit once. */
+  const directoryCache = new Map();
 
   /** The published snapshot plus counters, so the card can say what it did. */
   function snapshot() {
@@ -441,6 +529,36 @@ export function createUpdater(options) {
     if (commit === undefined) return row(bundle, { status: 'unavailable', detail: 'remote unreachable' });
     const pinned = parsed.commit !== undefined;
     if (pinned && commit === parsed.commit) return row(bundle, { status: 'up-to-date' });
+
+    if (gitStrategy === 'commit') {
+      // Follow the repository, not the version field: a commit that touches this
+      // package is the update. DSH's own `updateBundle` insists on a strictly
+      // newer version, so a forgotten bump looked like "no update"; replacing
+      // the copy sidesteps that rule.
+      const spec = pinned ? withCommit(bundle.source, commit) : pinSpec(bundle.source, commit);
+      if (spec === undefined) {
+        return row(bundle, { status: 'unavailable', detail: 'saved spec has no address to pin' });
+      }
+      if (pinned) {
+        // A shared repository: a commit for `services/` must not reinstall
+        // `task-board/` (a reinstall disposes the plugin and its processes).
+        const changed = await directoryChanged(parsed, parsed.commit, commit, {
+          timeoutMs: settings.gitTimeoutMs,
+          cache: directoryCache,
+        });
+        if (changed === false) {
+          return row(bundle, {
+            status: 'up-to-date',
+            detail: 'newer commit, but this package did not change',
+          });
+        }
+      }
+      return replace(bundle, commit, spec, pinned);
+    }
+
+    // Version strategy (the older behaviour): the manifest at the remote commit
+    // must declare a strictly newer version, because `updateBundle` refuses
+    // anything else.
     const manifest = await readManifest(parsed, commit);
     if (manifest?.version === undefined) {
       return row(bundle, { status: 'unavailable', detail: 'could not read the remote manifest' });
@@ -463,6 +581,52 @@ export function createUpdater(options) {
     // install the same address pinned to the commit just read. From then on
     // the copy is updatable and every later run takes the branch above.
     return bootstrap(bundle, parsed, commit, manifest.version);
+  }
+
+  /**
+   * Replace a Git copy with the same address pinned to `commit`.
+   *
+   * Used by the commit strategy (any commit that touches the package is an
+   * update) and for an install that arrived without a commit, which DSH cannot
+   * replace itself. `removeBundle` + `installBundle` has no version gate, so it
+   * also works when a release forgot to bump `package.json`; the cost is that a
+   * failure between the two leaves the plugin absent, so a failed install puts
+   * the previous spec back when it can.
+   */
+  async function replace(bundle, commit, spec, pinned) {
+    if (!apply) return row(bundle, { status: 'available', detail: 'auto-apply is off' });
+    const removed = await removeBundle(bundle.name);
+    if (removed?.application === 'failed') {
+      return row(bundle, {
+        status: 'failed',
+        detail: removed.error?.diagnostic ?? removed.error?.code ?? 'could not remove the installed copy',
+      });
+    }
+    const result = await installBundle(spec, { enabled: bundle.enabled !== false });
+    const outcome = result?.application;
+    const installedName = result?.bundle;
+    if (
+      (outcome === 'applied' || outcome === 'restart-required')
+      && (installedName === undefined || installedName === bundle.name)
+    ) {
+      return row(bundle, {
+        installed: result?.version ?? bundle.version,
+        status: 'updated',
+        detail: `${outcome} (${pinned ? 'commit' : 'pinned'} ${commit.slice(0, 7)})`,
+      });
+    }
+    const why = result?.error?.diagnostic ?? result?.error?.code ?? outcome ?? 'install failed after removal';
+    // A pinned spec still names the old commit, so reinstalling the saved spec
+    // is a real rollback. An unpinned one resolves to the same remote HEAD and
+    // cannot restore the old code — it only leaves the plugin installed.
+    const restored = await installBundle(bundle.source, { enabled: bundle.enabled !== false });
+    const back =
+      restored?.application === 'applied' || restored?.application === 'restart-required'
+        ? pinned
+          ? 'previous copy restored'
+          : 'reinstalled from the same address'
+        : 'previous copy could not be restored';
+    return row(bundle, { status: 'failed', detail: `${why}; ${back}` });
   }
 
   /**

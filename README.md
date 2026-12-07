@@ -92,23 +92,27 @@ https://github.com/Littlearphone/dsh-plugins.git#main&path:/services
 
 ## 更新与卸载
 
-- **自动更新**：装了 `guide-style` 的机器，由它每 30 分钟检查一次已装插件并自动安装较新的版本
-  （registry 与 Git 装法都覆盖，未固定 commit 的 Git 装法会在第一次升级时被换成固定 commit）。
-  规则与限制见 [发版](#发版让已装机器自动更新)。
+- **自动更新**：装了 `guide-style` 的机器，由它每 30 分钟检查一次已装插件。Git 装法**按 commit 跟仓库**
+  （默认 `gitStrategy: 'commit'`）：远端 HEAD 变了、并且这个插件的目录确实有改动，就 `remove` + 重新
+  `install` 并 pin 到新 commit——**不需要升 `version`**。没固定 commit 的装法在第一次检查时换成固定
+  commit。registry 装法仍按 semver 比较。细节见 [发版](#发版让已装机器自动更新)。
 - **手动更新**：`remove_bundle` 再 `install_bundle`。对同名包直接重复安装会返回
   `already-installed`；而且 profile 的 `pnpm-lock.yaml` 会把 git 依赖钉在某个 commit 上，
   不重装不会跟进新提交。
-- **脚本改动**（`index.js` / `client.js`）属于「替换已安装包」，git 安装方式下需要重启 dsh
-  才会加载新的 JS 模块；本地 `link:` 安装下通常由 HMR 直接生效。
+- **脚本改动**（`index.js` / `client.js`）属于「替换已安装包」，git 安装方式下 Host 半边需要重载
+  （`remove_bundle` + `install_bundle`，返回 `applied` 即生效；`restart-required` 才要重启）；
+  重装会 dispose 插件，**它管着的进程会被停掉**（services 的 dev server 需要重新启动）。
 - **卸载**：`remove_bundle @local/services`（任务列表则是 `@local/task-board`）。插件自己的数据（如 `$DSH_HOME/services/`）
   不会被删除。
 
 ## 发版：让已装机器自动更新
 
-自动更新只有一个判据：**远端版本号严格大于已装版本**——DSH 的 `updateBundle` 内部就是
-`semver.gt(version, from)`，不满足就整单拒绝。所以每次发布，硬性动作只有一个：
+Git 安装的插件**按 commit 更新**，不再看版本号：调度器解析远端 HEAD，和已固定的 commit 比较；
+不同的话先比较**这个插件的目录**（`services/`、`task-board/`……）有没有变化——只改了别的插件
+目录的 commit 不会触发重装——然后 `remove` + `install` 同一个地址、pin 到新 commit。所以：
 
-> 改完代码，把对应插件的 `package.json` 里的 `version` 升上去，再 push。
+> 改完代码，push 就够了。升 `version` 仍然建议（回滚、tag、以后发 npm 都用得上），但**不再是
+> 自动更新的前提**。
 
 | 插件 | 版本写在哪 |
 |---|---|
@@ -116,12 +120,12 @@ https://github.com/Littlearphone/dsh-plugins.git#main&path:/services
 | 任务列表 | `task-board/package.json` |
 | 服务管理 | `services/package.json` |
 
-- 三个插件版本**各自独立**，只 bump 你改的那个，不要为了同步把没改的也升上去；
-- **只推 commit 不升版本，机器不会更新**：它的状态会停在
-  `newer commit, same version — updateBundle needs a version bump`（`GET /guide-style/updates` 里能看到）；
-- 没固定 commit 的安装（`#path:/xxx`）也一样——第一次升级同样要求版本变大，因为走的是同一条判断；
-- 建议顺手打 tag（`git tag v0.2.1 && git push --tags`），回滚和按版本安装都用得上；
-- `0.0.0` 这类占位版本不要在发版时用：版本必须能被 `semver` 解析并严格递增。
+- 三个插件版本**各自独立**，仍然只 bump 你改的那个；
+- registry 安装（发布到 npm 的副本）仍然要求 `updateBundle` 拿到严格更大的 semver；
+- 重装会 dispose 插件，所以 services 正在跑的进程会被停掉——这正是"只在该插件目录变化时才更新"
+  的原因；
+- 安装失败会自动把**原来的固定 commit** 装回去（回滚），不会让插件凭空消失；
+- 建议顺手打 tag，回滚和按版本安装都用得上。
 
 ## 编写约定
 

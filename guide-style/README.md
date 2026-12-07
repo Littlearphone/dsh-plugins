@@ -49,24 +49,33 @@ DSH 自带**更新这个操作**（`pluginManager.listVersions` / `updateBundle`
 1. `listBundles()` 取本 profile 的插件清单；
 2. 只挑 DSH 自己能替换的：
    - **registry**：`listVersions(name)` → 取最新一个**非预发布、声明了 bundle、且与当前 DSH 兼容的**版本 → `updateBundle(name, version)`；
-   - **git（已固定 commit）**：`git ls-remote <url> HEAD` 拿远端 commit，和已装的比较；不同就按该 commit 读远端 `package.json`，版本号更大才 `updateBundle(name, version, { spec })`，`spec` 是原依赖写法重新 pin 到新 commit；
-   - **git（没固定 commit）**：只有版本号更大时，`removeBundle` + `installBundle` 换成 pin 到当前远端 HEAD 的同一地址，**一次之后它就走上面那条**；
+   - **git（已固定 commit，默认 `gitStrategy: 'commit'`）**：`git ls-remote <url> HEAD` 拿远端 commit；不同就先比较**这个插件的目录**在两个 commit 之间有没有变化——没变（只是同仓库别的插件或文档的提交）就记 `up-to-date`；变了就 `removeBundle` + `installBundle` 同一地址、pin 到新 commit。**不看版本号，也不读 `package.json`**；
+   - **git（没固定 commit）**：`removeBundle` + `installBundle` 换成 pin 到远端 HEAD 的同一地址，一次之后它就走上面那条；
+   - **`gitStrategy: 'version'`**：旧规则——读远端 commit 的 `package.json`，只有版本号严格更大才 `updateBundle(name, version, { spec })`；
 3. 其余的一律跳过并记原因：`link:` 装法（DSH 加载的就是那个目录，没有包可换）、Official 包、带插件管理的包。
 
-**读远端 `package.json` 先走 Git**：`git ls-remote` 已经能到达仓库（装的时候用的同一条通道，
-凭据/代理也是 Git 自己的配置），所以调度器用一个浅 `fetch` 把那个 commit 拉进临时裸仓库，
-再 `git show <commit>:<path>/package.json`。`raw.githubusercontent.com` 只作为兜底——在
-`github.com` 可达而 `raw.githubusercontent.com` 被墙的网络里，只读 raw 会让每个 Git 安装
-永远停在 `unavailable` / `could not read the remote manifest`，看起来就是"检测不到更新"，
-而同一台机器上 registry 上的插件照常更新。
+**为什么按 commit 而不是版本号**：DSH 的 `updateBundle` 只接受"严格更大的 semver"，于是忘记
+bump `version` 就会被当成"没有更新"。这些插件就在这个仓库里，commit 才是唯一可信的版本；
+`remove` + `install` 没有这个门槛，失败时还会把**原来的固定 commit** 装回去。
+
+**目录比较**：仓库里有三个包，`services/` 的一次提交不该重装 `task-board/`——重装会 dispose 插件、
+连带停掉它管着的进程。调度器浅 fetch 两个 commit，用 `git diff --quiet <old> <new> -- <path>` 判断，
+只在这个包的目录真的变了才动手。比较失败（拿不到旧 commit）时按"变了"处理。
+
+**读远端 `package.json` 仍走 Git**（只有 `gitStrategy: 'version'` 需要）：`git ls-remote` 已经能到达
+仓库，所以浅 fetch 那个 commit 再 `git show <commit>:<path>/package.json`；`raw.githubusercontent.com`
+只是兜底——在 `github.com` 可达而 raw 被墙的网络里，只读 raw 会让每个 Git 安装永远停在
+`unavailable` / `could not read the remote manifest`，看起来就是"检测不到更新"。
 
 > 更新器**不更新自己**（`@local/guide-style` 在清单里被标记为 self）。所以改的是更新器本身时，
 > 已经装着的机器必须手动重装一次 guide-style 才会生效；之后的插件更新才由新版调度器接管。
 
-**两个必须知道的约束**（都是 DSH 的规则，不是这里的实现选择）：
+**必须知道的约束**：
 
-- `updateBundle` 要求目标版本**严格大于**已装版本（semver）。所以，**发布时要把 `package.json` 的 version 升上去**，否则只会报 "newer commit, same version"。
-- 走原生更新的只有 **registry** 和 **固定 40 位 commit 的 git spec**。没固定 commit 的那种，第一次是靠上面那条 remove + install 换掉的——这一步没有回滚（旧代码在远端已经不存在了），失败时插件会变成未安装，只能重新装。
+- `updateBundle` 要求目标版本**严格大于**已装版本（semver）——这只影响 registry 安装和
+  `gitStrategy: 'version'`；默认的 commit 策略绕开它，push 就够了。
+- 没固定 commit 的那种，第一次是靠 remove + install 换掉的：旧地址解析到的是远端 HEAD，装失败时
+  只能按同一地址重装，回不到旧代码。
 
 ### 配置
 
@@ -81,6 +90,7 @@ DSH 自带**更新这个操作**（`pluginManager.listVersions` / `updateBundle`
     prerelease: false        # 是否接受预发布版本
     enabled: true            # false 则完全不调度
     initialDelaySeconds: 15  # 启动后第一次检查的延迟
+    gitStrategy: commit      # commit = 跟 commit（默认）；version = 要求 semver 严格更大
 ```
 
 ### 状态

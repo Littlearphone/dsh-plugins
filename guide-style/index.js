@@ -31,6 +31,11 @@ const DEFAULTS = {
   initialDelaySeconds: 15,
   gitTimeoutMs: 15000,
   fetchTimeoutMs: 15000,
+  // `commit`: a Git copy follows its repository — a new commit that touches the
+  // package is installed, version bump or not. `version`: the older behaviour,
+  // where the manifest at the remote commit must declare a strictly newer
+  // version (DSH's `updateBundle` rule).
+  gitStrategy: 'commit',
 };
 
 /**
