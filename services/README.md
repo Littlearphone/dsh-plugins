@@ -24,6 +24,12 @@ Go/Maven/Java 行就会在模块目录里执行带 `./tools/...` / `-f child-a/p
 （`dir` = 工作目录、不带 `cwd`），新 Host 才发"模块目录 + 工作区根"。所以页面比进程新也不会
 把启动弄坏。要真正看到模块节点，仍然要重载 Host 半边（插件页删了重装，或重启 dsh）。
 
+## 日志第一行为什么是 `$ vite`
+
+pnpm 把 `$ <脚本>` 这行横幅写到 stderr，脚本本体写 stdout。两股流分开收集、直接拼接时，横幅会
+跑到整份日志的**最后**，看起来就像"命令只打印了自己的名字然后退出了"。Host 在拼日志时把这一行
+提到最前；stderr 里真正的诊断信息保持原位。
+
 ## 日志里的终端控制码
 
 构建工具的输出带颜色和"擦除整行"的控制序列（`ESC[32m`、`ESC[2K`）。原样塞进 `<pre>` 会变成
@@ -411,7 +417,7 @@ dsh --profile web plugin install "github:Littlearphone/dsh-plugins#path:/service
 ```
 
 或用 `plugin_manager` 的 `install_bundle`，目标传上面两种字符串之一。
-以上两种写法都实测装成过（`application: applied`，当前版本 0.2.6）。
+以上两种写法都实测装成过（`application: applied`，当前版本 0.2.7）。
 
 ## 运行结束提示（toast）
 

@@ -563,7 +563,17 @@ export function serviceOutput(root, id) {
       return '';
     }
   };
-  const text = read(collected.stdout) + read(collected.stderr);
+  const stdout = read(collected.stdout);
+  const stderr = read(collected.stderr);
+  // pnpm prints its `$ <script>` banner on stderr while the script writes to
+  // stdout, so a plain stdout+stderr concatenation puts the banner at the very
+  // end of the log — where it reads as "the command printed its name and
+  // stopped". Hoist that one line; real diagnostics in stderr keep their place.
+  const banner = /^\$ [^\r\n]*(?:\r?\n|$)/.exec(stderr);
+  const text =
+    banner === null
+      ? stdout + stderr
+      : banner[0] + stdout + stderr.slice(banner[0].length);
   if (Buffer.byteLength(text) <= MAX_OUTPUT_BYTES) return { text, truncated: false };
   return { text: text.slice(-MAX_OUTPUT_BYTES), truncated: true };
 }
