@@ -37,7 +37,7 @@ window.__ModuleLoader__.load({
     const NS = 'services';
     const ROUTE = '/services/list/';
     /** Shown on the refresh control so a stale page is recognisable at a glance. */
-    const BUILD = 'services 0.2.8';
+    const BUILD = 'services 0.2.9';
 
     const ZH = {
       'tab.title': '服务管理',
@@ -49,14 +49,6 @@ window.__ModuleLoader__.load({
       'panel.empty': '这个工作区没有 package.json，或者里面没有 scripts。',
       'panel.error': '读取脚本失败。',
       'panel.refresh': '刷新',
-      'panel.updates': '更新',
-      'panel.updating': '检查中…',
-      'panel.updatesHint': '检查插件更新（由 guide-style 的调度器执行）',
-      'panel.updateDone': '已更新',
-      'panel.updateFailed': '更新失败',
-      'panel.updateUnavailable': '检查失败：远端不可达',
-      'panel.updateSkipped': '没有可更新的：插件是路径安装',
-      'panel.updateCurrent': '已是最新',
       'panel.dir': '目录',
       'group.root': '根包',
       'panel.send': '发送到对话',
@@ -154,14 +146,6 @@ window.__ModuleLoader__.load({
       'panel.empty': 'This workspace has no package.json, or it declares no scripts.',
       'panel.error': 'Could not read the scripts.',
       'panel.refresh': 'Refresh',
-      'panel.updates': 'Updates',
-      'panel.updating': 'Checking…',
-      'panel.updatesHint': 'Check for plugin updates (run by the guide-style scheduler)',
-      'panel.updateDone': 'Updated',
-      'panel.updateFailed': 'Update failed',
-      'panel.updateUnavailable': 'Check failed: remote unreachable',
-      'panel.updateSkipped': 'Nothing to update: installed from a path',
-      'panel.updateCurrent': 'Up to date',
       'panel.dir': 'Directory',
       'group.root': 'root',
       'panel.send': 'Send to chat',

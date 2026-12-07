@@ -74,42 +74,6 @@ window.__ModuleLoader__.load({
           const [openKey, setOpenKey] = React.useState('');
           const [editKey, setEditKey] = React.useState('');
           const [armed, arm, disarm] = useArmedAction();
-          // The updater itself lives in guide-style; this is its one visible
-          // trigger, in the panel that was built to be clicked.
-          const [updateCheck, setUpdateCheck] = React.useState({ busy: false, text: '', warn: false });
-          React.useEffect(() => {
-            if (updateCheck.busy || updateCheck.text === '') return;
-            const timer = setTimeout(() => setUpdateCheck({ busy: false, text: '', warn: false }), 8000);
-            return () => clearTimeout(timer);
-          }, [updateCheck]);
-          const runUpdateCheck = async () => {
-            if (updateCheck.busy) return;
-            setUpdateCheck({ busy: true, text: t('panel.updating'), warn: false });
-            try {
-              const response = await fetch('/guide-style/updates', { method: 'POST' });
-              if (!response.ok) throw new Error('HTTP ' + response.status);
-              const snapshot = await response.json();
-              const rows = Array.isArray(snapshot?.plugins) ? snapshot.plugins : [];
-              const updated = (snapshot?.lastRun?.updated ?? []).length;
-              const failed = (snapshot?.lastRun?.failed ?? []).length;
-              const unavailable = rows.filter((row) => row.status === 'unavailable').length;
-              const skipped = rows.filter((row) => row.status === 'skipped').length;
-              const warn = failed > 0 || unavailable > 0;
-              const text =
-                updated > 0
-                  ? t('panel.updateDone')
-                  : failed > 0
-                    ? t('panel.updateFailed')
-                    : unavailable > 0
-                      ? t('panel.updateUnavailable')
-                      : rows.length > 0 && skipped === rows.length
-                        ? t('panel.updateSkipped')
-                        : t('panel.updateCurrent');
-              setUpdateCheck({ busy: false, text, warn });
-            } catch (error) {
-              setUpdateCheck({ busy: false, text: String(error?.message ?? error), warn: true });
-            }
-          };
           // An arm belongs to one running service; once it is gone there is
           // nothing left to confirm, so drop it (no timer involved).
           React.useEffect(() => {
@@ -585,34 +549,12 @@ window.__ModuleLoader__.load({
                 { className: 'dsh-svc-head-actions', key: 'actions' },
                 h(
                   'button',
-                  {
-                    className: 'dsh-svc-refresh',
-                    key: 'updates',
-                    type: 'button',
-                    title: t('panel.updatesHint'),
-                    disabled: updateCheck.busy,
-                    onClick: () => void runUpdateCheck(),
-                  },
-                  updateCheck.busy ? t('panel.updating') : t('panel.updates'),
-                ),
-                h(
-                  'button',
                   { className: 'dsh-svc-refresh', key: 'refresh', type: 'button', title: BUILD, onClick: load },
                   t('panel.refresh'),
                 ),
 
               ),
             ),
-            updateCheck.text === ''
-              ? null
-              : h(
-                  'p',
-                  {
-                    className: 'dsh-svc-note' + (updateCheck.warn ? ' is-warn' : ''),
-                    key: 'update-note',
-                  },
-                  updateCheck.text,
-                ),
             // A missing Maven or JDK is a property of the machine, not of one
             // row: say it once, above the list, instead of letting the shell's
             // "not recognized" be the first answer.
