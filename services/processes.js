@@ -406,7 +406,13 @@ export async function spawnService(ctx, sessionId, request, root) {
       cwd: launchCwd,
       env,
       stdio: {
-        stdin: 'ignore',
+        // A dev server started with stdin on /dev/null sees a closed stdin. Some
+        // tools treat that as "the parent is gone" and shut down: Vite 7 installs
+        // a listener on stdin's `end` (unless CI=true) and closes its server with
+        // exit code 0 — the log shows only `$ vite` and the row returns to idle.
+        // Keeping a pipe open mirrors a terminal where nobody types: the child
+        // still reads EOF only when it is actually stopped.
+        stdin: 'pipe',
         stdout: { maxBytes: 256 * 1024 },
         stderr: { maxBytes: 256 * 1024 },
       },

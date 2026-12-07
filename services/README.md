@@ -24,6 +24,16 @@ Go/Maven/Java 行就会在模块目录里执行带 `./tools/...` / `-f child-a/p
 （`dir` = 工作目录、不带 `cwd`），新 Host 才发"模块目录 + 工作区根"。所以页面比进程新也不会
 把启动弄坏。要真正看到模块节点，仍然要重载 Host 半边（插件页删了重装，或重启 dsh）。
 
+## 启动的进程为什么不会“打印一行就退出”
+
+子进程的 stdin 用 `pipe` 保持打开，而不是 `ignore`（`/dev/null`）。Vite 7（`rolldown-vite`）在 stdin
+不是 TTY 时会监听 stdin 的 `end`，收到就关闭 dev server 并以 0 退出——`stdin: 'ignore'` 等于立刻
+EOF，于是日志里只有 pnpm 打印的 `$ vite` 一行，行状态回到"已退出"，看起来就是"服务起不来"。
+保持管道打开等价于"终端里没人输入"：进程该常驻就常驻。实测同一份 hollow：
+
+- `stdin: 'ignore'` → 678ms 后退出，退出码 0，输出为空；
+- `stdin: 'pipe'` → `ROLLDOWN-VITE v7.1.15 ready in 596 ms`，之后一直运行。
+
 ## 执行：Host 侧自管进程
 
 点脚本的启动按钮 → `POST /services/start/<sessionId>` → Host 用 `ctx.subprocess.spawn` 起进程，
@@ -395,7 +405,7 @@ dsh --profile web plugin install "github:Littlearphone/dsh-plugins#path:/service
 ```
 
 或用 `plugin_manager` 的 `install_bundle`，目标传上面两种字符串之一。
-以上两种写法都实测装成过（`application: applied`，当前版本 0.2.4）。
+以上两种写法都实测装成过（`application: applied`，当前版本 0.2.5）。
 
 ## 运行结束提示（toast）
 
