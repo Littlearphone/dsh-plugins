@@ -18,6 +18,8 @@ window.__ModuleLoader__.load({
 .dsh-svc-dir{min-width:0;font-size:10px;line-height:1.4;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left;}
 .dsh-svc-refresh{flex:none;box-sizing:border-box;height:26px;padding:0 9px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;cursor:pointer;}
 .dsh-svc-refresh:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);}
+.dsh-svc-refresh:disabled{opacity:.55;cursor:default;}
+.dsh-svc-note.is-warn{color:var(--dsw-alias-state-warn-primary,#d97706);}
 .dsh-svc-note{flex:none;margin:0;padding:0 12px;font-size:10px;line-height:1.5;color:var(--dsw-alias-label-secondary);}
 /* A module heading is a folder row: the hairline under it is what separates the
    heading from the rows it owns, so the list needs no guide line on the left.
