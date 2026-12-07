@@ -1,7 +1,7 @@
 /**
  * Guide style — restyles the right sidebar's guide page (the "start page") as a
- * centred grid of square tiles. It is a presentation-only bundle: no Host half,
- * no strings, one global stylesheet mounted on the frame overlay.
+ * centred grid of square tiles, and adds the update tab to the Plugins settings
+ * page (the state and a "check now" button for the Host-side scheduler).
  */
 window.__ModuleLoader__.load({
   id: '@local/guide-style',
@@ -114,9 +114,173 @@ min-width:0;font:inherit;font-size:9px;line-height:1;color:inherit;
 `;
 
 /**
- * The guide page restyle is a global sheet, so it rides a frame-wide seat
- * that renders nothing but the style element.
+ * The plug-ins settings page grows one tab: the update state and a "check now"
+ * button. The scheduler in the Host runs on its own; this is where a person
+ * looks and where they can ask for a check immediately.
  */
+const UPDATES_TEXT = {
+  zh: {
+    tab: '更新',
+    intro: '检查已安装插件有没有新提交。平时每 30 分钟自动检查一次；这里可以立刻检查。',
+    check: '立即检查',
+    checking: '检查中…',
+    lastChecked: '上次检查',
+    never: '还没有检查过',
+    next: '下次',
+    empty: '没有可检查的插件。',
+    failed: '检查失败',
+    installed: '已装',
+    status: {
+      updated: '已更新',
+      'up-to-date': '已是最新',
+      available: '可更新',
+      skipped: '已跳过',
+      unavailable: '不可用',
+      failed: '失败',
+    },
+  },
+  en: {
+    tab: 'Updates',
+    intro: 'Check installed plugins for new commits. The scheduler does this every 30 minutes; this asks now.',
+    check: 'Check now',
+    checking: 'Checking…',
+    lastChecked: 'Last check',
+    never: 'Never checked yet',
+    next: 'Next',
+    empty: 'No plugins to check.',
+    failed: 'Check failed',
+    installed: 'installed',
+    status: {
+      updated: 'updated',
+      'up-to-date': 'up to date',
+      available: 'available',
+      skipped: 'skipped',
+      unavailable: 'unavailable',
+      failed: 'failed',
+    },
+  },
+};
+
+const UPDATES_LANG =
+  typeof navigator !== 'undefined' && /^zh/i.test(String(navigator.language ?? '')) ? 'zh' : 'en';
+const UPDATES_STRINGS = UPDATES_TEXT[UPDATES_LANG];
+
+const UPDATES_CSS = `
+.dsh-gs-up{display:flex;flex-direction:column;gap:12px;color:var(--dsw-alias-label-primary);font-size:13px;line-height:1.5;}
+.dsh-gs-up-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
+.dsh-gs-up-meta{flex:1;min-width:180px;color:var(--dsw-alias-label-tertiary);font-size:12px;}
+.dsh-gs-up-button{flex:none;height:28px;padding:0 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer;}
+.dsh-gs-up-button:hover{background:var(--dsw-alias-interactive-bg-hover);}
+.dsh-gs-up-button:disabled{opacity:.55;cursor:default;}
+.dsh-gs-up-error{margin:0;color:var(--dsw-alias-state-warn-primary,#d97706);font-size:12px;}
+.dsh-gs-up-list{display:flex;flex-direction:column;gap:6px;margin:0;padding:0;list-style:none;}
+.dsh-gs-up-row{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1);}
+.dsh-gs-up-name{font-weight:500;}
+.dsh-gs-up-version{color:var(--dsw-alias-label-tertiary);font-size:12px;}
+.dsh-gs-up-status{font-size:11px;padding:1px 7px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);}
+.dsh-gs-up-status[data-status="updated"]{background:transparent;color:var(--dsw-alias-state-success-primary);}
+.dsh-gs-up-status[data-status="failed"]{background:transparent;color:var(--dsw-alias-state-error-primary);}
+.dsh-gs-up-status[data-status="unavailable"]{background:transparent;color:var(--dsw-alias-state-warn-primary,#d97706);}
+.dsh-gs-up-detail{flex-basis:100%;margin:0;color:var(--dsw-alias-label-tertiary);font-size:11px;overflow-wrap:anywhere;}
+.dsh-gs-up-empty{margin:0;color:var(--dsw-alias-label-tertiary);font-size:12px;}
+`;
+
+function formatTime(value) {
+  if (typeof value !== 'string' || value === '') return '';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString();
+}
+
+function UpdatesTab() {
+  const [snapshot, setSnapshot] = React.useState(null);
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState('');
+  const alive = React.useRef(true);
+
+  React.useEffect(() => () => { alive.current = false; }, []);
+
+  const read = React.useCallback(async (method) => {
+    const response = await fetch('/guide-style/updates', method === 'POST' ? { method } : undefined);
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    return await response.json();
+  }, []);
+
+  React.useEffect(() => {
+    read('GET')
+      .then((data) => { if (alive.current) { setSnapshot(data); setError(''); } })
+      .catch((failure) => { if (alive.current) setError(String(failure?.message ?? failure)); });
+  }, [read]);
+
+  const check = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const data = await read('POST');
+      if (alive.current) setSnapshot(data);
+    } catch (failure) {
+      if (alive.current) setError(String(failure?.message ?? failure));
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  };
+
+  const plugins = Array.isArray(snapshot?.plugins) ? snapshot.plugins : [];
+  const checkedAt = formatTime(snapshot?.checkedAt);
+  const nextAt = formatTime(snapshot?.nextCheckAt);
+
+  return h(
+    'div',
+    { className: 'dsh-gs-up' },
+    h('style', { key: 'css' }, UPDATES_CSS),
+    h(
+      'div',
+      { className: 'dsh-gs-up-head', key: 'head' },
+      h(
+        'span',
+        { className: 'dsh-gs-up-meta' },
+        checkedAt === ''
+          ? UPDATES_STRINGS.never
+          : UPDATES_STRINGS.lastChecked + ' ' + checkedAt + (nextAt === '' ? '' : ' · ' + UPDATES_STRINGS.next + ' ' + nextAt),
+      ),
+      h(
+        'button',
+        { className: 'dsh-gs-up-button', type: 'button', disabled: busy, onClick: () => void check() },
+        busy ? UPDATES_STRINGS.checking : UPDATES_STRINGS.check,
+      ),
+    ),
+    error === '' ? null : h('p', { className: 'dsh-gs-up-error', key: 'error' }, UPDATES_STRINGS.failed + ': ' + error),
+    plugins.length === 0
+      ? h('p', { className: 'dsh-gs-up-empty', key: 'empty' }, snapshot === null ? '' : UPDATES_STRINGS.empty)
+      : h(
+          'ul',
+          { className: 'dsh-gs-up-list', key: 'list' },
+          plugins.map((plugin) =>
+            h(
+              'li',
+              { className: 'dsh-gs-up-row', key: String(plugin?.name ?? '') },
+              h('span', { className: 'dsh-gs-up-name' }, String(plugin?.name ?? '')),
+              h(
+                'span',
+                { className: 'dsh-gs-up-version' },
+                UPDATES_STRINGS.installed + ' ' + String(plugin?.installed ?? '?'),
+              ),
+              h(
+                'span',
+                { className: 'dsh-gs-up-status', 'data-status': String(plugin?.status ?? '') },
+                UPDATES_STRINGS.status[String(plugin?.status ?? '')] ?? String(plugin?.status ?? ''),
+              ),
+              typeof plugin?.detail === 'string' && plugin.detail !== ''
+                ? h('p', { className: 'dsh-gs-up-detail' }, plugin.detail)
+                : null,
+            ),
+          ),
+        ),
+  );
+}
+
+/** The guide page restyle is a global sheet, so it rides a frame-wide seat
+ * that renders nothing but the style element. */
 function GuideStyle() {
   return h('style', null, GUIDE_CSS);
 }
@@ -132,6 +296,17 @@ function GuideStyle() {
         }
         slots.inject('shell.overlay', () =>
           slots.register({ name: 'shell.overlay', id: 'guide-style', order: 900 }, GuideStyle),
+        );
+        slots.inject('settings.plugins.tab', () =>
+          slots.register(
+            {
+              name: 'settings.plugins.tab',
+              id: 'guide-style-updates',
+              order: 50,
+              label: () => UPDATES_STRINGS.tab,
+            },
+            UpdatesTab,
+          ),
         );
       },
     };

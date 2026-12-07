@@ -39,6 +39,12 @@ dsh --profile web plugin install "github:Littlearphone/dsh-plugins#path:/guide-s
 
 卸载它，指南页会立即回到产品默认样式——其他插件不受影响。
 
+## 更新页（插件设置里）
+
+插件设置页多一个"更新"标签：显示上次/下次检查时间、每个插件的已装版本、状态（已更新/已是最新/
+已跳过/不可用/失败）和一行 detail，外加一个"立即检查"按钮（`POST /guide-style/updates`）。平时
+不用点——Host 侧每 30 分钟自己跑；这里是"现在就跑"和看结果的地方。文案按 `navigator.language` 选中英。
+
 ## 更新器
 
 DSH 自带**更新这个操作**（`pluginManager.listVersions` / `updateBundle`），但**没有任何调度**：
