@@ -29,6 +29,13 @@ window.__ModuleLoader__.load({
       // also announcing services that were already finished when the page loaded.
       watched: new Set(),
       toasts: [],
+      // Whether the Host half that answered is the one that knows the tree
+      // protocol (per-row `dir`, a separate `cwd`). A page can outlive the Host
+      // module: after a plugin update the browser may already be running this
+      // client while the process still serves the old payload, and the old Host
+      // ignores `cwd` — it runs the command in `dir`. Talking the old dialect
+      // keeps starts working until the Host is reloaded.
+      treeHost: true,
     };
 
     /** A toast lives long enough to read, but does not stack up forever. */
@@ -185,6 +192,11 @@ window.__ModuleLoader__.load({
             const expanded = Array.isArray(data?.expanded)
               ? data.expanded.filter((id) => typeof id === 'string')
               : [];
+            // The tree protocol's marker: old Hosts answer without `expanded`
+            // and without a per-row `dir`, and treat `dir` as the working
+            // directory. Keep their dialect so a start still lands in the right
+            // folder while the page is newer than the process.
+            store.treeHost = Array.isArray(data?.expanded);
             setState({
               phase: groups.length === 0 ? 'empty' : 'ready',
               dir: data?.dir ?? '',

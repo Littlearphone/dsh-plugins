@@ -13,6 +13,17 @@
    `pom.xml` / `build.gradle`；每条行带自己所属的目录（`dir`），客户端据此拼成树（见「目录树」）；
 4. 点启动 → `POST /services/start/<sessionId>`，Host 起进程并持有它，浏览器轮询 `state` / `output`。
 
+## 页面比 Host 新的时候（启动兼容）
+
+插件的 Host 半边只在 `dsh` 进程里加载；更新插件后浏览器可能已经拿到新 chunk，而进程里还是旧
+Host。旧 Host 没有 `cwd` 字段，它把 `dir` 当工作目录——如果新页面按目录树发 `dir=模块目录`，
+Go/Maven/Java 行就会在模块目录里执行带 `./tools/...` / `-f child-a/pom.xml` 的命令，于是"启动不了"，
+而根目录的 npm 脚本照常能跑。
+
+客户端会看列表响应里有没有 `expanded`（目录树协议）来判断 Host 新旧：旧 Host 就走旧方言
+（`dir` = 工作目录、不带 `cwd`），新 Host 才发"模块目录 + 工作区根"。所以页面比进程新也不会
+把启动弄坏。要真正看到模块节点，仍然要重载 Host 半边（插件页删了重装，或重启 dsh）。
+
 ## 执行：Host 侧自管进程
 
 点脚本的启动按钮 → `POST /services/start/<sessionId>` → Host 用 `ctx.subprocess.spawn` 起进程，
@@ -384,7 +395,7 @@ dsh --profile web plugin install "github:Littlearphone/dsh-plugins#path:/service
 ```
 
 或用 `plugin_manager` 的 `install_bundle`，目标传上面两种字符串之一。
-以上两种写法都实测装成过（`application: applied`，当前版本 0.2.3）。
+以上两种写法都实测装成过（`application: applied`，当前版本 0.2.4）。
 
 ## 运行结束提示（toast）
 

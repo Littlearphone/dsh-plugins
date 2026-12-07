@@ -44,14 +44,26 @@ window.__ModuleLoader__.load({
           store.busy = true;
           emit();
           try {
-            const created = await postJson(START_ROUTE + encodeURIComponent(String(store.sessionId)), {
+            // A page can be newer than the Host module that answers it (a plugin
+            // update reloads the browser chunks before the process). The old
+            // Host has no `cwd` and runs the command in `dir`, so send it the
+            // directory the command actually needs; the tree Host gets the row's
+            // own module as identity plus the workspace root as cwd.
+            const legacy = store.treeHost === false;
+            const rowDir = legacy
+              ? groupDir ?? ''
+              : typeof script.dir === 'string'
+                ? script.dir
+                : groupDir ?? '';
+            const body = {
               name: script.name,
               command: script.command,
               source: script.command,
-              dir: typeof script.dir === 'string' ? script.dir : groupDir ?? '',
-              cwd: groupDir ?? '',
+              dir: rowDir,
               kind: groupKind ?? 'npm',
-            });
+            };
+            if (!legacy) body.cwd = groupDir ?? '';
+            const created = await postJson(START_ROUTE + encodeURIComponent(String(store.sessionId)), body);
             store.busy = false;
             store.notice = '';
             const startedId = String(created?.service?.id ?? '');
