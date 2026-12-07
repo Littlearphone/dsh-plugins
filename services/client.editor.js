@@ -8,6 +8,24 @@ window.__ModuleLoader__.load({
     const React = require('react');
     const h = React.createElement;
 
+    /**
+     * Drop terminal control sequences from collected output.
+     *
+     * A build colours its lines and erases them in place; collected as plain
+     * text those codes are unreadable `[2K` / `[32m` noise. The sequences are
+     * CSI (`ESC [ … final`), OSC (`ESC ] … BEL`/`ESC \`), charset selection and
+     * keypad mode. A lone `\r` is a redraw of the same line, shown as a new one.
+     *
+     * @param value - the log text as the Host collected it.
+     * @returns the text without control sequences.
+     */
+    function stripTerminal(value) {
+      return String(value ?? '')
+        .replace(/\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007]*(?:\u0007|\u001b\\)|[()][0-9A-Za-z]|[=>])/g, '')
+        .replace(/\r\n/g, '\n')
+        .replace(/\r/g, '\n');
+    }
+
     function createEditor(d) {
       const { t, CONFIG_ROUTE, OUTPUT_ROUTE, store, emit, DownloadPanel } = d;
 
@@ -444,7 +462,11 @@ window.__ModuleLoader__.load({
       }, [sessionId, id]);
       // The Host already sends only the tail; this caps what the DOM ever holds,
       // so a chatty service cannot turn the drawer into a multi-megabyte node.
-      const lines = text.split(/\r?\n/);
+      // Terminal control codes are stripped first: a build prints colour and
+      // "erase line" sequences, and a <pre> can only show them as `[2K`/`[32m`
+      // noise around every line. A bare `\r` is a progress redraw, which reads
+      // as a fresh line in a log.
+      const lines = stripTerminal(text).split(/\r?\n/);
       const tail = lines.slice(Math.max(0, lines.length - 400)).join('\n');
       const body =
         issue !== ''
@@ -545,6 +567,6 @@ window.__ModuleLoader__.load({
       return { ConfigEditor, OutputView };
     }
 
-    return { createEditor };
+    return { createEditor, stripTerminal };
   },
 });

@@ -24,6 +24,12 @@ Go/Maven/Java 行就会在模块目录里执行带 `./tools/...` / `-f child-a/p
 （`dir` = 工作目录、不带 `cwd`），新 Host 才发"模块目录 + 工作区根"。所以页面比进程新也不会
 把启动弄坏。要真正看到模块节点，仍然要重载 Host 半边（插件页删了重装，或重启 dsh）。
 
+## 日志里的终端控制码
+
+构建工具的输出带颜色和"擦除整行"的控制序列（`ESC[32m`、`ESC[2K`）。原样塞进 `<pre>` 会变成
+每行前后一串 `[32m`、`[2K`。输出面板在显示前会剥掉 CSI/OSC/字符集这些序列，并把单独的回车
+（进度条原地重绘）当作换行；文本本身不动，复制出来也是干净的。
+
 ## 启动的进程为什么不会“打印一行就退出”
 
 子进程的 stdin 用 `pipe` 保持打开，而不是 `ignore`（`/dev/null`）。Vite 7（`rolldown-vite`）在 stdin
@@ -405,7 +411,7 @@ dsh --profile web plugin install "github:Littlearphone/dsh-plugins#path:/service
 ```
 
 或用 `plugin_manager` 的 `install_bundle`，目标传上面两种字符串之一。
-以上两种写法都实测装成过（`application: applied`，当前版本 0.2.5）。
+以上两种写法都实测装成过（`application: applied`，当前版本 0.2.6）。
 
 ## 运行结束提示（toast）
 
