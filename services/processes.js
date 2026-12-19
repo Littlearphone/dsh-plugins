@@ -440,26 +440,105 @@ export async function spawnService(ctx, sessionId, request, root) {
 }
 
 /**
- * End one managed run. `retain` keeps the record around as "stopping" so the UI
- * can show that state; a restart drops it instead, because the replacement is
- * about to take the same slot and a stale stopping row would only flicker.
+ * Resolve when `promise` settles or after `ms`, whichever happens first.
+ * The timer is cleared either way so a quick stop leaves nothing behind.
+ */
+function settleWithin(promise, ms) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    promise.then(finish, finish);
+  });
+}
+
+/**
+ * End one managed run. `retain` keeps the record around after it is stopped so
+ * the UI can still show "exited"; a restart drops it instead, because the
+ * replacement is about to take the same slot.
+ *
+ * The record is moved to "stopping" before the process is touched, because the
+ * process's `done` handler may settle first and write "exited" — writing
+ * "stopping" afterwards used to overwrite that and leave a dead run saying
+ * "stopping" forever. This function also waits for the exit and reports a real
+ * failure (the run is still alive) instead of always answering ok: a caller
+ * that swallows the error must not be left spinning on "stopping".
  */
 export async function stopService(root, id, options = {}) {
   const key = serviceKey(root, id);
   const record = RUNNING.get(key);
   if (record === undefined) return { error: 'unknown-service' };
   const retain = options.retain !== false;
-  try {
-    record.handle?.terminate();
-    killTree(findMarkedPids(record.id));
-    await forgetLaunch(record.id);
-    record.state = 'stopping';
-    record.finishedAt = Date.now();
+  const waitMs = Number.isFinite(options.waitMs) ? options.waitMs : 3000;
+
+  // Already over: nothing to kill, and marking it "stopping" now would never end.
+  if (record.state === 'exited' || record.state === 'failed') {
     if (!retain) RUNNING.delete(key);
     return { ok: true };
-  } catch (error) {
-    return { error: 'stop-failed', detail: String(error?.message ?? error) };
   }
+  if (record.state === 'stopping') {
+    // Another stop is already in flight: wait for that one's outcome.
+    if (record.handle !== undefined) {
+      await settleWithin(record.handle.done.catch(() => {}), waitMs);
+    }
+    const ended = record.state === 'exited' || record.state === 'failed';
+    if (ended && !retain) RUNNING.delete(key);
+    return ended ? { ok: true } : { error: 'stop-failed', detail: 'process did not exit' };
+  }
+
+  const before = { state: record.state, finishedAt: record.finishedAt };
+  record.state = 'stopping';
+  record.finishedAt = Date.now();
+  const problems = [];
+  try {
+    const termination = record.handle?.terminate?.();
+    if (termination !== undefined && typeof termination.then === 'function') {
+      // The seam's promise settles when its process tree is closed; watch it so
+      // a rejection is a reported failure, not an unhandled rejection.
+      termination.catch((error) => {
+        problems.push(String(error?.message ?? error));
+      });
+    }
+  } catch (error) {
+    problems.push(String(error?.message ?? error));
+  }
+  // terminate() owns the process tree (a Windows Job or a POSIX group). The
+  // command-line scan is the second chance and must run even when terminate()
+  // threw: one failed path is not a stopped run.
+  try {
+    killTree(findMarkedPids(record.id));
+  } catch (error) {
+    problems.push(String(error?.message ?? error));
+  }
+  try {
+    await forgetLaunch(record.id);
+  } catch {
+    /* the on-disk registry is advisory */
+  }
+
+  // Wait for the seam to report the exit; its `done` handler flips the record
+  // to exited/failed. A run that is still "stopping" after the wait did not stop.
+  if (record.state === 'stopping' && record.handle !== undefined) {
+    await settleWithin(record.handle.done.catch(() => {}), waitMs);
+  }
+  const ended = record.state === 'exited' || record.state === 'failed';
+  if (ended) {
+    if (!retain) RUNNING.delete(key);
+    return { ok: true };
+  }
+  // Still alive (or the seam never reported an exit): put the row back so the
+  // UI shows the truth and the person can try again.
+  record.state = before.state;
+  record.finishedAt = before.finishedAt;
+  return {
+    error: 'stop-failed',
+    detail: problems.length > 0 ? problems.join('; ') : 'process did not exit',
+  };
 }
 
 /**

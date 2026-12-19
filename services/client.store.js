@@ -228,15 +228,15 @@ window.__ModuleLoader__.load({
     const OUTPUT_ROUTE = '/services/output/';
     const DL_ROUTE = '/services/dl/';
 
-    /** Stop one started service; failures are silent because the next poll shows state. */
+    /**
+     * Stop one started service. A failure is thrown, not swallowed: the row
+     * shows "stopping" while this is in flight, so a caller that ignored the
+     * error would spin forever instead of telling the person the stop failed.
+     */
     async function stopService(sessionId, id) {
       // A stop the user asked for is not an execution result worth a toast.
       store.watched.delete(id);
-      try {
-        await postJson(STOP_ROUTE + encodeURIComponent(String(sessionId)), { id });
-      } catch {
-        /* the state poll reports what actually happened */
-      }
+      return await postJson(STOP_ROUTE + encodeURIComponent(String(sessionId)), { id });
     }
 
     /**
@@ -260,7 +260,20 @@ window.__ModuleLoader__.load({
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),
       });
-      if (!response.ok) throw new Error('HTTP ' + response.status);
+      if (!response.ok) {
+        // The Host explains a refusal in the body (`{ error, detail }`); the
+        // status alone ("HTTP 500") hid why a start or stop did not happen.
+        let why = '';
+        try {
+          const data = await response.json();
+          const detail = typeof data?.detail === 'string' ? data.detail : '';
+          const code = typeof data?.error === 'string' ? data.error : '';
+          why = detail !== '' ? detail : code;
+        } catch {
+          /* not JSON */
+        }
+        throw new Error('HTTP ' + response.status + (why === '' ? '' : ' — ' + why));
+      }
       return response.json();
     }
 

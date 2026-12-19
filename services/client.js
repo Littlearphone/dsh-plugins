@@ -37,7 +37,7 @@ window.__ModuleLoader__.load({
     const NS = 'services';
     const ROUTE = '/services/list/';
     /** Shown on the refresh control so a stale page is recognisable at a glance. */
-    const BUILD = 'services 0.2.9';
+    const BUILD = 'services 0.2.10';
 
     const ZH = {
       'tab.title': '服务管理',
@@ -118,6 +118,7 @@ window.__ModuleLoader__.load({
       'run.confirmRestart': '确认重启',
       'run.restarting': '重启中…',
       'run.restartFailed': '重启失败：',
+      'run.stopFailed': '停止失败：',
       'toast.done': '执行结束',
       'toast.failed': '执行失败',
       'toast.exitCode': '退出码',
@@ -215,6 +216,7 @@ window.__ModuleLoader__.load({
       'run.confirmRestart': 'Confirm restart',
       'run.restarting': 'Restarting…',
       'run.restartFailed': 'Restart failed: ',
+      'run.stopFailed': 'Stop failed: ',
       'toast.done': 'Finished',
       'toast.failed': 'Failed',
       'toast.exitCode': 'exit code',

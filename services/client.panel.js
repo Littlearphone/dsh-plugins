@@ -111,7 +111,7 @@ window.__ModuleLoader__.load({
               const settled =
                 phase === 'starting'
                   ? service !== undefined && service.state !== 'starting' && service.state !== 'stopped'
-                  : service === undefined || service.state !== 'running';
+                  : service === undefined || service.state === 'exited' || service.state === 'failed';
               if (settled) changed = true;
               else next[serviceKey] = phase;
             }
@@ -131,7 +131,11 @@ window.__ModuleLoader__.load({
             const pinKey = rowDir + '\u0000' + String(script.original ?? script.name);
             const pinned = pinStateOf(group, script);
             const phase = pending[key] ?? '';
-            const running = service?.state === 'running';
+            // "stopping" is still a live run: the row must keep the restart/stop
+            // controls (busy) until the Host reports exited/failed, not flash a
+            // start button while the process is being torn down.
+            const stopping = service?.state === 'stopping';
+            const running = service?.state === 'running' || stopping;
             const actions = [];
             if (!running) {
               actions.push(
@@ -165,8 +169,8 @@ window.__ModuleLoader__.load({
                   kind: 'restart',
                   armed,
                   armKey: 'restart:' + service.id,
-                  busy: restarting[key] === service.id,
-                  busyLabel: t('run.restarting'),
+                  busy: restarting[key] === service.id || stopping,
+                  busyLabel: stopping ? t('run.stopping') : t('run.restarting'),
                   idle: t('run.restart'),
                   confirm: t('run.confirmRestart'),
                   onArm: arm,
@@ -187,7 +191,7 @@ window.__ModuleLoader__.load({
                   kind: 'stop',
                   armed,
                   armKey: 'stop:' + service.id,
-                  busy: phase === 'stopping',
+                  busy: phase === 'stopping' || stopping,
                   busyLabel: t('run.stopping'),
                   idle: t('run.stop'),
                   confirm: t('run.confirmStop'),
@@ -195,7 +199,18 @@ window.__ModuleLoader__.load({
                   onConfirm: () => {
                     disarm();
                     setPending((current) => ({ ...current, [key]: 'stopping' }));
-                    void stopService(sessionId, service.id);
+                    void stopService(sessionId, service.id).catch((error) => {
+                      // The Host refused or the process did not exit: drop the
+                      // spinner and say why instead of staying on "stopping".
+                      setPending((current) => {
+                        if (!(key in current)) return current;
+                        const next = { ...current };
+                        delete next[key];
+                        return next;
+                      });
+                      store.notice = t('run.stopFailed') + ' ' + String(error?.message ?? error);
+                      emit();
+                    });
                   },
                 }),
               );
